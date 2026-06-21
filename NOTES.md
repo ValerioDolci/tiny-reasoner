@@ -665,3 +665,12 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   → base FUNZIONA; il gap multimodale indica DOVE migliorare = **espressività dello stato**
   (leve: expand/di, stato non-diagonale Mamba-style, selettività). Conferma empirica del
   collo dello stato fisso. Codice: model/ssm.py, experiments/step10_ssm.py.
+- **2026-06-21 (#30) — STEP 11 SSM + RICORSIVITA (recurrent-depth)** [git step 11]. Blocco
+  2-layer SSM iterato R volte, 0.28M params. Validità 1sito/2siti a R=1/2/4/8: 2/2, 37/13,
+  **99/33**, 42/11. **VERDETTO (intuizione Valerio CONFERMATA)**: (1) la ricorsività **NON
+  migliora il multimodale** (33% a R=4 ≈ plain SSM 35%) → il collo è l'**espressività dello
+  STATO**, non la profondità; iterare non dà più memoria. (2) **parameter-efficient**: 0.28M
+  (½ del plain SSM 0.54M) stesso risultato → la ricorsività compra params, non capacità di
+  stato. (3) **R non estrapola** (R=8 collassa) — come step9a, serve training R-randomizzato.
+  → leva per il multimodale = **stato** (expand/non-diagonale), non ricorsività. Codice:
+  model/ssm.py (param R), experiments/step11_recurrent_ssm.py.

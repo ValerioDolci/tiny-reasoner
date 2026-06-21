@@ -44,8 +44,9 @@ class SSMRealizer(ChunkRealizer):
     """Realizzatore attention-free (stack di SSMLayer), generazione AR. Stessa convenzione
     di posizioni dell'ARRealizer: i logit a (max_ctx-1+j) predicono il token-chunk j."""
     def __init__(self, vocab_size, max_ctx, chunk_len, pad_id, mask_id,
-                 d_model=128, n_layers=4, n_heads=4, dropout=0.1):
+                 d_model=128, n_layers=4, n_heads=4, dropout=0.1, R=1):
         super().__init__()
+        self.R = R
         self.max_ctx, self.chunk_len = max_ctx, chunk_len
         self.pad_id, self.mask_id = pad_id, mask_id
         self.seq_len = max_ctx + chunk_len
@@ -58,8 +59,9 @@ class SSMRealizer(ChunkRealizer):
         S = input_ids.size(1)
         pos = torch.arange(S, device=input_ids.device)
         x = self.tok_emb(input_ids) + self.pos_emb(pos)[None, :, :]
-        for layer in self.layers:
-            x = layer(x, attn_mask)
+        for _ in range(self.R):                       # recurrent-depth: stack iterato R volte
+            for layer in self.layers:
+                x = layer(x, attn_mask)
         return self.head(x)
 
     def forward(self, input_ids, attn_mask):
