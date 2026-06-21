@@ -644,3 +644,13 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   3-4 servirebbe R alto). Caveat: matcha ma non batte l'AR sul multimodale (~63 vs 68) — il
   tetto ~60-68% è del task/approccio. **CONTRASTO**: A (VQ) fallito, D (ricorsivo) riuscito.
   Codice: model/recurrent.py, experiments/step8_recurrent.py.
+- **2026-06-21 (#28) — STEP 9a core ricorsivo su depth 2-3, sweep R** [git step 9a].
+  Validità per n.siti (1/2/3/4) a R=1/2/4/8/16: R=1 59/22/20/20 → R=2 99/87/82/82 →
+  R=4 100/90/79/76 → R=8 98/80/67/59 → R=16 32/8/7/4. **(1)** iterare aiuta tantissimo e DI
+  PIÙ sui casi duri (gain R=1→R=2: +40 su 1-sito vs +62/65 su 3-4 siti). **(2)** **R NON
+  estrapola** in setup naive: R=8 peggio, R=16 collassa (blocco iterato oltre il training
+  diverge); Huginn estrapola con training R-randomizzato, che NON abbiamo fatto. **(3)**
+  ceiling multimodale persiste (3-4 siti ~76-82% a R ottimo). = conferma fenomeni noti
+  (Universal Transformer/ACT/Huginn) + limite onesto. **META** (domanda Valerio): stiamo
+  riproducendo letteratura nota; valore vero = integrazione agentica (9b) o benchmark
+  standard. Codice: experiments/step9a_recurrent_depth3.py.
