@@ -173,3 +173,45 @@ def rollout_edit(model, initial_nodes, answers, tokenizer, device, mode="site", 
                 alive[i] = False
     solved = sum(1 for i in range(N) if final[i] is not None and final[i] == answers[i])
     return solved / max(N, 1)
+
+
+def rollout_retry(model, initial_nodes, answers, tokenizer, device, mode="site",
+                  max_steps=16, retries=4, temperature=0.7):
+    """Rollout NEURO-SIMBOLICO: a ogni passo il modello PROPONE una riduzione
+    (campionando), il TOOL (check_edit) VERIFICA; se invalida, RI-PROVA fino a
+    `retries` volte. Ritorna l'accuratezza end-to-end (problema intero risolto)."""
+    from ..serialize import check_edit
+    N = len(initial_nodes)
+    prev = list(initial_nodes)
+    alive = [not is_leaf(n) for n in initial_nodes]
+    final = [n if is_leaf(n) else None for n in initial_nodes]
+    for _ in range(max_steps):
+        idx = [i for i in range(N) if alive[i]]
+        if not idx:
+            break
+        pending = set(idx)
+        applied = {}
+        for _attempt in range(retries):
+            if not pending:
+                break
+            cur = list(pending)
+            ctxs = [tokenizer.encode(render(prev[i]) + " .\n") for i in cur]
+            preds = model.realize(ctxs, device, temperature=temperature)
+            for i, p in zip(cur, preds):
+                ch = _decode_chunk(p, tokenizer)
+                if ch is None:
+                    continue
+                ok, ns = check_edit(prev[i], ch, mode)
+                if ok:
+                    applied[i] = ns
+                    pending.discard(i)
+        for i in idx:
+            if i in applied:
+                prev[i] = applied[i]
+                if is_leaf(prev[i]):
+                    final[i] = prev[i]
+                    alive[i] = False
+            else:
+                alive[i] = False
+    solved = sum(1 for i in range(N) if final[i] is not None and final[i] == answers[i])
+    return solved / max(N, 1)

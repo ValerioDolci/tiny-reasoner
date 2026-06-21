@@ -38,8 +38,9 @@ class OneShotRealizer(ChunkRealizer):
         return logits[:, self.max_ctx:self.max_ctx + self.chunk_len, :]
 
     @torch.no_grad()
-    def realize(self, contexts, device):
-        """contexts: lista di liste di token-id. Ritorna gli argmax (B x chunk_len)."""
+    def realize(self, contexts, device, temperature=0.0):
+        """contexts: lista di liste di token-id. Ritorna i token del chunk (B x chunk_len).
+        temperature=0 → argmax (greedy); >0 → campionamento."""
         B = len(contexts)
         inp = torch.full((B, self.seq_len), self.pad_id, dtype=torch.long)
         attn = torch.zeros((B, self.seq_len), dtype=torch.bool)
@@ -50,5 +51,9 @@ class OneShotRealizer(ChunkRealizer):
                 attn[i, :len(c)] = True
             inp[i, self.max_ctx:] = self.mask_id
             attn[i, self.max_ctx:] = True
-        logits = self.forward(inp.to(device), attn.to(device))
+        logits = self.forward(inp.to(device), attn.to(device))   # (B, L, V)
+        if temperature > 0:
+            Bn, Ln, Vn = logits.shape
+            probs = torch.softmax(logits / temperature, dim=-1).reshape(-1, Vn)
+            return torch.multinomial(probs, 1).reshape(Bn, Ln).cpu().tolist()
         return logits.argmax(-1).cpu().tolist()

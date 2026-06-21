@@ -568,3 +568,14 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   scoprire (scalando i gap si comprimono verso il tetto). **Reco rotta**: (1) TOOL-USE
   calcolatrice sul formato edit (sblocca 100% calcoli, alto valore basso rischio) →
   (2) depth 3-4 (rigore) → (3) via latente (scommessa architetturale). In attesa scelta.
+- **2026-06-21 (#20) — STEP 2 tool-use (calcolatrice + verifica + retry)** [git step 2].
+  END-TO-END final-answer vs retry (200 problemi, temp 0.7): one-shot 29/32/45/60%,
+  diffusion 36/46/50/56%, **AR 61/75/88/94%** (retry 1/2/4/8). Verifica+retry FUNZIONA:
+  l'AR arriva al 94% (verso 100%). Aritmetica già 100% (codice); i guadagni vengono dal
+  verificatore (tool) che becca scelte invalide → retry = decomposizione neuro-simbolica.
+  one-shot/diffusion plafonano più in basso (proposte più spesso invalide). PER IL 100%:
+  (1) più retry, (2) base meglio allenata (AR retry=1 solo 61% = undertrained), (3)
+  FALLBACK deterministico (tool conosce reducible_sites → 100% garantito; metrica =
+  autonomia del modello 94% vs tool 6%). Codice nuovo: tools.py (calculator), temperature
+  in realize (3 modelli), rollout_retry, experiments/step2_tooluse.py. Aperto: (a) fallback
+  → 100%, (b) alzare la base, (c) depth 3-4.

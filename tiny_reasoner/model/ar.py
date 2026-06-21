@@ -43,7 +43,7 @@ class ARRealizer(ChunkRealizer):
         return logits[:, self.max_ctx - 1: self.max_ctx - 1 + self.chunk_len, :]
 
     @torch.no_grad()
-    def realize(self, contexts, device):
+    def realize(self, contexts, device, temperature=0.0):
         B = len(contexts)
         ctx = [c[-self.max_ctx:] for c in contexts]
         gen = [[] for _ in range(B)]
@@ -58,8 +58,12 @@ class ARRealizer(ChunkRealizer):
                 for k in range(j):
                     inp[i, self.max_ctx + k] = gen[i][k]
                     attn[i, self.max_ctx + k] = True
-            logits = self.forward(inp.to(device), attn.to(device))   # (B, chunk_len, V)
-            nxt = logits[:, j, :].argmax(-1).cpu().tolist()
+            logits = self.forward(inp.to(device), attn.to(device))[:, j, :]   # (B, V)
+            if temperature > 0:
+                probs = torch.softmax(logits / temperature, dim=-1)
+                nxt = torch.multinomial(probs, 1).squeeze(-1).cpu().tolist()
+            else:
+                nxt = logits.argmax(-1).cpu().tolist()
             for i in range(B):
                 gen[i].append(nxt[i])
         return gen

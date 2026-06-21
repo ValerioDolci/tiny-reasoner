@@ -21,7 +21,7 @@ class DiffusionRealizer(OneShotRealizer):
     """Stesso forward del one-shot; `realize` fa unmasking iterativo con remasking."""
 
     @torch.no_grad()
-    def realize(self, contexts, device, steps=8):
+    def realize(self, contexts, device, steps=8, temperature=0.0):
         B = len(contexts)
         L = self.chunk_len
         base = torch.full((B, self.seq_len), self.pad_id, dtype=torch.long)
@@ -40,7 +40,13 @@ class DiffusionRealizer(OneShotRealizer):
             inp = base.clone()
             inp[:, self.max_ctx:] = block
             logits = self.forward(inp, attn)                    # (B, L, V)
-            conf, pred = torch.softmax(logits, dim=-1).max(dim=-1)  # (B, L)
+            if temperature > 0:
+                probs = torch.softmax(logits / temperature, dim=-1)
+                Bb, Ll, Vv = probs.shape
+                pred = torch.multinomial(probs.reshape(-1, Vv), 1).reshape(Bb, Ll)
+                conf = probs.gather(-1, pred.unsqueeze(-1)).squeeze(-1)
+            else:
+                conf, pred = torch.softmax(logits, dim=-1).max(dim=-1)  # (B, L)
             # n. di posizioni che restano MASCHERATE dopo questo passo (cosine schedule)
             r = (s + 1) / steps
             n_mask = 0 if s == steps - 1 else int(L * math.cos(r * math.pi / 2))
