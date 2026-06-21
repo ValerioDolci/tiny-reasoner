@@ -1,0 +1,570 @@
+# Tiny-Reasoner — Lab Notebook
+
+> Micro-laboratorio per costruire da zero un modellino di ragionamento e testare
+> ipotesi architetturali. Per gioco e ricerca, tutto in locale su Mac M4.
+> Append-friendly: ogni sessione aggiunge in fondo a "Log".
+
+---
+
+## Principi guida
+- **Un micro-mondo, una metrica, una ipotesi alla volta** (anti scope-creep).
+- **Generatore procedurale** per la verità a terra; **LLM solo per la superficie**
+  linguistica (parafrasi, distrattori, varietà). Mai far definire all'LLM cosa è
+  corretto.
+- Modelli **1–50M params**, iterazione in minuti–ore (MLX o nanoGPT + PyTorch MPS).
+- Ogni esperimento = un grafico che dice qualcosa. Cambiare **una sola variabile**
+  per volta.
+
+---
+
+## Visione architetturale (idea Valerio, 2026-06-21)
+Mix di due ingredienti:
+
+### 1. Core ricorsivo / ricorrente
+Un blocco che **cicla N volte in latent space** (weight-tying across depth).
+Razionale: massima potenza per parametro, plausibilità biologica (ricorrenza
+corticale, loop talamo-corticali). È il candidato principale per "condensare il
+ragionamento" (vedi filo discussione precedente: il diffusion NON aiuta il
+reasoning, il latent/recurrent reasoning sì).
+
+### 2. Moduli "nodo" pre-addestrati e CONGELATI
+Coprocessori specialistici (calcolatrice, buffer/memoria, router di tool nel
+latent space) che **NON vengono toccati** dal training del core. Il core deve
+**imparare a chiamarli**.
+
+### Mappatura sul prior art (stiamo sulle spalle di giganti)
+- **Core ricorsivo** → Universal Transformer (Dehghani 2018), Adaptive
+  Computation Time (Graves 2016), Recurrent-Depth Latent Reasoning (Geiping
+  2025), Coconut / Chain-of-Continuous-Thought (Meta 2024).
+- **Buffer / memoria** → Neural Turing Machine + Differentiable Neural Computer
+  (Graves 2014/2016). Il "buffer" di Valerio = memoria esterna read/write
+  differenziabile.
+- **Imparare a chiamare moduli** → Toolformer (Schick 2023), ma a livello di
+  TESTO. La novità della proposta è la chiamata in **LATENT SPACE**.
+- **Adapter latente core→modulo congelato** → stesso pattern dei *projector*
+  multimodali (frozen encoder + projector trainato): "Frozen" (Tsimpoukelli 2021),
+  proiezione stile LLaVA.
+- **Moduli composabili** → Neural Module Networks (Andreas 2016); MoE (ma MoE è
+  co-addestrato, non congelato — differenza chiave).
+
+### IL NODO CRUCIALE: l'interfaccia (qui la ricerca vive o muore)
+Come fa il core a (a) **decidere** di chiamare un modulo, (b) **impacchettare**
+gli argomenti nel "linguaggio latente" del modulo, (c) **rileggere** il risultato?
+
+Due regimi:
+- **Soft / differenziabile**: il core emette un vettore latente, il modulo è una
+  funzione differenziabile, il gradiente PASSA attraverso il modulo congelato
+  (pesi fermi, ma il gradiente allena l'*adapter* del core).
+  - Pro: end-to-end, training stabile. Contro: serve modulo differenziabile; il
+    core deve imparare il formato d'ingresso del modulo.
+- **Discreto**: il core decide "chiama calcolatrice(a, b, +)". Decisione non
+  differenziabile → RL / Gumbel-softmax / straight-through.
+  - Pro: realistico, il modulo può essere black-box (anche una funzione Python).
+    Contro: credit assignment difficile (reward sparso).
+
+**Strategia consigliata**: partire **SOFT** per imparare il meccanismo
+dell'interfaccia, poi graduare a discreto.
+
+**Tiering dei tool** (conferma Valerio, 2026-06-21): tool *basilari* (calcolatrice,
+buffer) → chiamata e **ritorno entrambi in latent** (soft, differenziabile). Tool
+*macro* esterni (web, code-exec) → chiamata testuale/discreta. Due livelli distinti.
+
+### Tensione da nominare onestamente
+Una "calcolatrice congelata perfetta" e una "funzione Python chiamata come tool"
+sono quasi la stessa cosa funzionalmente. La domanda scientifica non banale è:
+
+> Un core ricorsivo può imparare a USARE un coprocessore neurale congelato via
+> interfaccia latente in modo più **sample-efficient / composizionale** che
+> imparare la skill da solo?
+
+Inquadrare SEMPRE l'esperimento così, altrimenti si reinventa il tool-calling.
+
+Perché congelare ha senso:
+- **Garanzia** di correttezza (il modulo non si degrada col gradiente).
+- **Composabilità / riuso** (una libreria di competenze pre-addestrate).
+- **Studio pulito**: separi "saper chiamare" da "saper fare".
+
+### 3. Generazione gerarchica: sequenziale-tra-chunk, diffusion-dentro-chunk (idea Valerio, 2026-06-21 #2)
+**Idea**: non pensare token-per-token. Pensa **sequenzialmente a livello di unità
+semantiche** (frase / "pensiero"), e **dentro** ogni unità genera in parallelo con
+un passo diffusion. Cioè: **AR (sequenziale) TRA i chunk, diffusion (parallelo)
+DENTRO il chunk**.
+
+**Perché è la sintesi giusta, non un hack**: risolve esattamente il "Flexibility
+Trap" (vedi turno precedente). Il ragionamento ha ordine causale TRA le idee, ma
+DENTRO una singola frase l'ordine conta meno. Tieni la spina dorsale sequenziale
+dove il reasoning ne ha bisogno (tra i pensieri) e prendi la velocità del diffusion
+dove l'ordine è poco importante (dentro il pensiero).
+
+**Esiste già, con due nomi precisi**:
+- **Block Diffusion / BD3-LM** (Arriola et al., ICLR 2025 Oral): AR sui *blocchi*,
+  diffusion *dentro* il blocco. La dimensione del blocco è la manopola che
+  interpola AR↔diffusion. Follow-up 2026: "Diffusion-in-Diffusion" (2601.13599),
+  "Esoteric LMs" (2506.01928), "DiRL". **Dato chiave**: un BD3-LM con ~1.4B params
+  attivi regge il confronto con Qwen2.5-3B su knowledge/coding/reasoning →
+  l'ibrido è *parameter-efficient*, esattamente la nostra tesi di fondo.
+- **Large Concept Models / LCM** (Meta, Dic 2024): AR a livello di **frase**
+  (predice il prossimo "concetto" in uno spazio di embedding di frasi, SONAR), con
+  un **decoder diffusion** che realizza il concetto in token (One-Tower /
+  Two-Tower diffusion LCM). Follow-up 2026: "Dynamic LCM — Latent Reasoning in an
+  Adaptive Semantic Space" (2512.24617). È *letteralmente* il "pensa
+  sequenzialmente a frasi".
+
+**L'insight che unifica tutto**: è lo **STESSO scheletro** del tool-call in latent.
+Un **core ricorsivo/sequenziale** emette una *direttiva latente* (un
+"concetto"/"piano"); un **realizzatore specializzato** la trasforma in output
+concreto e la rimanda come latente. Il realizzatore può essere un **modulo
+congelato** (calcolatrice, buffer) OPPURE un **decoder diffusion** che realizza il
+chunk. Quindi le due idee di Valerio NON sono due architetture: sono la stessa.
+> `core ricorsivo → direttiva latente → realizzatore → risultato latente`
+
+**Dove serve cautela (onesto)**:
+1. **Granularità = manopola critica.** Più grosso il chunk diffuso, più il
+   Flexibility Trap rientra *dentro* il chunk (un paragrafo HA ordine logico
+   interno). Sweet spot plausibile: **frase / span sotto-frase**, non paragrafo.
+2. **Lo spazio degli embedding è il punto duro.** LCM ha dovuto usare uno spazio
+   pre-addestrato (SONAR) e ha scelto il diffusion *proprio perché* la regressione
+   MSE collassa sulla media. Predire in latente continuo è finicky.
+3. **Budget di complessità.** Diffusion-from-scratch + chunking + condizionamento
+   gerarchico = molti più pezzi mobili di un nanoGPT-AR → attenzione allo
+   scope-creep.
+
+**De-risk (proposta)**: poiché è lo stesso scheletro, **non si sceglie**.
+1. Prima il **core ricorsivo + interfaccia a direttive latenti** (serve comunque).
+2. Realizzatore di chunk **non-diffusion** all'inizio (decoder AR o predittore
+   parallelo one-shot) per validare l'ipotesi "ragionare a livello di frase".
+3. Solo dopo si **sostituisce** il realizzatore con un vero passo diffusion.
+Così partiamo "da una cosa del genere" (lo scheletro gerarchico) senza far
+esplodere tutte le incognite insieme.
+
+#### Chunk boundary: fisso ora, appreso dopo (punto 1, Valerio)
+Si PUÒ lasciar decidere al modello quando chiudere un chunk. Meccanismo pulito: un
+token **EOC** (end-of-chunk) / predittore di lunghezza dentro il blocco — "chiudere
+il chunk" = "predire EOC", esattamente come funziona EOS nel processo AR-tra-blocchi.
+Costo: interagisce con la generazione parallela dentro il blocco (blocco a lunghezza
+max + padding + EOC). **Strategia**: partire con boundary **fissi/marcati dai dati**
+(isolare la meccanica diffusion), poi **sbloccare** l'EOC appreso. Una incognita
+per volta.
+
+**Affinamento (Valerio): l'EOC = il punto `.`** Il modello decide la lunghezza del
+chunk decidendo *dove mettere il punto* — quando mette `.`, la frase è chiusa.
+Pulito perché il `.` è un token reale nei dati → boundary **supervisionato gratis**.
+Caveat: in testo libero il `.` è ambiguo (decimali `3.14`, abbreviazioni `ecc.`) →
+servirebbe un segmentatore; in un dominio **controllato** (toy) è netto e lo
+controlliamo noi.
+
+#### Perché il latente continuo è duro (punto 2, spiegazione)
+Se alleni un modello a predire il **vettore** del prossimo concetto con loss MSE, e
+ci sono molte continuazioni valide, la predizione ottima in MSE è la **media** di
+tutti i vettori validi → un punto sfocato che decodifica in spazzatura
+(*regression-to-the-mean* / mode averaging). Il **diffusion risolve** perché modella
+l'intera **distribuzione** e ne **campiona una moda** (una continuazione specifica),
+invece di mediare. Ecco perché LCM (a) usa il diffusion e (b) si appoggia a uno
+spazio di embedding pre-addestrato (SONAR): predire vettori richiede uno spazio ben
+strutturato e decodificabile.
+→ **Conseguenza pratica per noi**: nel toy si lavora con **token discreti**
+(block/discrete diffusion, stile BD3-LM) → **nessuno spazio di embedding da
+costruire**, e la regression-to-mean **sparisce**. Il concept-level continuo (LCM)
+si tiene per molto dopo.
+
+#### Affinamento Valerio (2026-06-21 #4): la multimodalità è una proprietà del TASK
+Osservazione: uno **strumento di logica** non completa frasi libere, *segue
+ragionamenti* → dato lo stato, il passo successivo è (quasi) **determinato**.
+**È corretto, ed è un punto importante**: la regression-to-mean nasce dal *mediare
+su molti target validi*; se il prossimo passo è **unico**, non c'è nulla da mediare
+→ MSE/predizione semplice va benissimo e **il diffusion non serve**. La
+multimodalità è proprietà del **task**, non della predizione in latente. Lingua
+aperta = multimodale; ragionamento deterministico = no.
+**Conseguenze (principio di design)**:
+- Abbinare il **generatore all'entropia del target**: target a bassa entropia
+  (passo logico deterministico) → predittore semplice; target ad alta entropia
+  (superficie linguistica, o **ricerca/branching** con più mosse valide) → lì il
+  diffusion paga (campiona una moda; cfr. "Diffuse Thinking").
+- → Rinforza il Track B: i **moduli deterministici congelati** sono esattamente i
+  realizzatori a bassa entropia.
+**Due caveat onesti**:
+1. **Ordine canonico**: lo stesso problema ha spesso più *ordini di passi* validi
+   (`(3+4)*(2+5)`: prima `3+4` o `2+5`?) → multimodalità che rientra. Va **imposto
+   un ordine canonico** nei dati (es. left-to-right) per restare deterministici.
+2. **Ragionamento con ricerca/branching** (prove, pianificazione) resta
+   multimodale per natura — lì il diffusion torna utile.
+**Esperimento che lo MISURA**: stesso task in due condizioni →
+(1) passi pienamente deterministici (ordine canonico, superficie fissa) → predittore
+   semplice basta, diffusion senza vantaggio (conferma l'intuizione di Valerio);
+(2) iniettare multimodalità (superficie variata: `7*2=14` vs "due volte 7 fa 14", o
+   libertà d'ordine) → MSE sfoca, diffusion recupera.
+Così il punto 2 diventa un grafico.
+
+---
+
+## Decisione di scoping (Valerio, 2026-06-21)
+- **Track A (ORA)**: testare un **diffusion sequenziale** (block/discrete) su un
+  task **semplice** → capire come funziona e come farlo funzionare bene.
+- **Track B (DOPO, separato)**: **tool-calling nel latente** — filone a sé, da
+  integrare poi sullo stesso scheletro.
+- Ora si RAGIONA; costruzione e scelta "monolite vs pezzi" più avanti.
+
+## Su cosa addestrare il Track A (questione dirimente)
+**Raccomandazione: tracce algoritmiche a step (es. aritmetica multi-step).**
+Esempio: `3+4=7 ; 7*2=14 ; 14-5=9`. Ogni step = un **chunk**.
+Perché è il task ideale per PARTIRE:
+- **Struttura giusta**: dipendenza causale TRA i chunk (step N+1 usa il risultato
+  di N) = dove serve la spina AR; DENTRO il chunk è corto e parallelizzabile = casa
+  del diffusion. Testa esattamente l'ipotesi dell'architettura.
+- **Ground truth esatta**, dati infiniti, **metrica di length-generalization**
+  (accuratezza vs numero di step) → si vede davvero "funziona bene".
+- **Vocab minuscolo** (cifre, operatori, separatori), char-level, sequenze corte →
+  training in **minuti** su M4.
+- **Evita** il problema del latente continuo (token discreti).
+- Aggancio naturale al **boundary appreso**: il `;` è l'EOC → prima dato, poi
+  predetto.
+**Come**: discrete/masked diffusion (absorbing-state, stile D3PM / MDLM / BD3-LM)
+sui blocchi-step, AR tra i blocchi. Versione ancora più semplice per cominciare:
+realizzatore di blocco **masked-parallel one-shot** (non-diffusion), poi upgrade a
+diffusion iterativa vera → si impara l'harness prima della complessità delle noise
+schedule.
+**Alternativa** (scartata come primo task): testo libero stile TinyStories →
+metrica fuzzy, struttura a chunk meno netta. Buono come secondo task.
+
+---
+
+## Task design — Track A v0 (deciso 2026-06-21): riduzione di espressioni, ORDINE LIBERO
+Valerio: **non** fissare l'ordine dei passi → multimodalità voluta → il diffusion
+ha un lavoro. Task: **valutazione di espressioni aritmetiche per riduzioni
+successive**, con ordine di riduzione **libero**.
+
+**Esempio (una delle tante tracce valide)**:
+`((3+4)*2)+(5*6)` →
+`3+4=7. ((7)*2)+(5*6). 5*6=30. (7*2)+(30). 7*2=14. 14+30. 14+30=44.`
+Un'altra traccia valida riduce prima `5*6` → **più passi-successivi validi allo
+stesso stato**.
+
+**Perché il diffusion conta — versione PRECISA per token discreti**: a ogni stato
+ci sono più riduzioni valide → la distribuzione del **prossimo chunk** è multimodale
+(`3+4=7.` OPPURE `5*6=30.`). Un realizzatore **one-shot masked-parallel** predice le
+posizioni in modo ~indipendente → **mescola le mode** e produce passi-frankenstein
+invalidi (es. `3*6=30`). È l'**analogo discreto della regression-to-mean** (il
+"multimodality problem" della generazione non-autoregressiva, NAT). Il **diffusion
+lo risolve** col raffinamento **iterativo** (più passaggi, ogni token vede gli altri
+già riempiti) → si **impegna su una moda coerente**, mantenendo il parallelismo.
+**Questo È il punto dell'esperimento.**
+
+**Ladder (ora con senso scientifico, non solo "più facile prima")**:
+- baseline che DEVE fallire sulla multimodalità: realizzatore one-shot
+  masked-parallel → attesi step invalidi (mode-blending);
+- upgrade: realizzatore **diffusion iterativo** → attesi step validi a parità di
+  parallelismo. La differenza = il valore del diffusion, misurato;
+- (riferimento alto: AR token-by-token gestisce le mode ma è sequenziale/lento.)
+
+**Generatore (Python, da costruire al via)**:
+- espressioni random (manopole: profondità, range numeri, operatori +/*/−);
+- funzione che **enumera tutte le riduzioni valide** da uno stato (check di validità
+  del passo) e calcola il **valore finale** (ground truth);
+- tracce di training con ordine di riduzione **casuale** (espone la multimodalità).
+
+**Vocab** (char-level, ~20 token): `0-9 + - * ( ) = . spazio →`. Sequenze ~50-150
+char. Modello ~1-5M params → minuti su M4.
+
+**Metriche**: (1) **accuratezza risposta finale** (exact match) — headline;
+(2) **step-validity rate** (frazione di chunk = riduzioni legali dello stato →
+cattura mode-blending/allucinazioni); (3) **generalizzazione profondità/lunghezza**
+(train depth ≤ D, test > D); (4) one-shot vs diffusion a parità di params.
+
+**Decisioni — design task CHIUSO (2026-06-21, con Valerio)**:
+- **Dominio**: ✅ riduzione di espressioni (semplice, completo; ponte verso Track B
+  → poi si aggancia la **calcolatrice come tool latente** per i calcoli, e si misura
+  se l'offload aiuta).
+- **Formato traccia**: ✅ *state-rewrite* (stato esplicito, check facile).
+- **Notazione**: ✅ **(b) prefisso / S-expression** `(+ (* (+ 3 4) 2) (* 5 6))`
+  (precedenza non ambigua, parsing/validità triviali, future-proof per il tool).
+  **LaTeX/Wolfram scartati per la v0** (gonfia vocab/lunghezza, multimodalità di
+  superficie da normalizzare, validità costosa, rischio Flex-Trap intra-chunk) →
+  rimandati a fase "math reale".
+- **Difficoltà**: ✅ start piccolo (profondità 2-4, numeri 0-20, op `+ *`), poi
+  allargare/restringere sui risultati.
+
+**Pre-flight RAM (misurato 2026-06-21)**: Mac mini M4 (Mac16,10), **16 GB**, 10 core
+(4P+6E). Alla misura: ~0.65 GB unused, **0 swapins / 0 swapouts** (nessuna
+pressione). Top consumer = **Claude stesso** (CLI + app + renderer ≈ 3.5 GB) +
+Chrome ~0.25 GB. Il toy chiede **<1 GB** → **RAM non è il collo di bottiglia**:
+chiudere processi NON è necessario per questo esperimento.
+
+---
+
+## Primo esperimento candidato (il più pulito)
+**Task**: valutazione di espressioni aritmetiche multi-step (ground truth da
+generatore Python).
+- **Baseline A**: core ricorsivo puro — calcola internamente.
+- **Sistema B**: stesso core + 1 modulo congelato (addizione/moltiplicazione in
+  latent space, pre-addestrato a ~100%). Il core impara a marshalare gli operandi
+  e a rileggere il risultato (prima in regime soft).
+- **Metrica**: accuratezza vs **lunghezza** dell'espressione (generalizzazione di
+  lunghezza), a parità di params del core.
+- **Ipotesi**: B generalizza meglio in lunghezza / è più sample-efficient perché
+  esternalizza il calcolo esatto invece di approssimarlo nei pesi.
+- **Variante**: aggiungere un **buffer** (NTM-style) per tenere i risultati
+  intermedi → testare catene di ragionamento più lunghe.
+
+---
+
+## Menu esperimenti (dal turno precedente, ancora validi)
+1. **Looped vs feed-forward** su aritmetica → "condensa il ragionamento" il loop?
+2. **Tool-offload vs calcolo interno** → la tesi originale, in miniatura.
+3. **CoT vs no-CoT vs scratchpad** → classico, utile per tarare setup e baseline.
+
+---
+
+## Stack
+- **Framework**: ✅ **PyTorch 2.11 + MPS** (verificato 2026-06-21: `torch` presente,
+  MPS available=True; `mlx` NON installato). Scelto PyTorch per ecosistema + riuso di
+  codice di riferimento diffusion-LM (BD3-LM / MDLM sono in PyTorch). MLX scartato per
+  ora (install + più porting a mano). *(conferma Valerio pending)*
+- **Tokenizer**: ✅ char/digit-level nostro (`CharTokenizer`, interfaccia stile HF),
+  vocab 24. HF `tokenizers` NON installato → si aggiunge solo se/quando serve la
+  superficie linguistica subword.
+- Venv: `python3`.
+- **Dati**: generatori procedurali in Python; LLM solo per la varietà linguistica.
+
+---
+
+## Domande aperte
+- Nome definitivo del progetto (working name: `tiny-reasoner`).
+- Primo task del micro-mondo (aritmetica? labirinto? mini-logica?).
+- Soft-call vs discrete-call come primo regime (proposta: **soft**).
+- MLX vs PyTorch-MPS (verificare cosa è installato).
+- Quanto e con che dati pre-addestrare i moduli congelati.
+
+---
+
+## Architettura del codice (estensibile)
+Layer dati/tokenizer **COSTRUITO e verificato**; layer modello = prossimo build.
+```
+tiny_reasoner/
+  expr.py        AST + parse/render/evaluate     [estendi: nuovi op in OPS]
+  generator.py   espressioni random              [estendi: GenConfig; nuovo dominio = nuovo generator]
+  reduction.py   siti riducibili + tracce        [estendi: regole di riduzione]
+  serialize.py   formato state-rewrite + VALIDATORE indip.  [contract: validate_trace_text]
+  tokenizer.py   CharTokenizer (ABC stile HF)    [estendi: HFTokenizer subword, stessa ABC]
+  dataset.py     build dataset + CLI
+  -- DA FARE (dopo framework) --
+  encoding.py    traccia <-> tensori (mask, pad, chunk via EOC '.')
+  model/base.py  ABC realizzatore/seq-model      [oneshot -> diffusion -> core ricorsivo -> tool-calling]
+  model/oneshot.py    masked-parallel (baseline che DEVE rompersi sulla multimodalità)
+  model/diffusion.py  discrete-diffusion (upgrade)
+  model/recurrent.py  core ricorsivo (weight-tying across depth) — Track A backbone
+  train.py       loop training (PyTorch + MPS)
+  eval/metrics.py final-answer acc, step-validity (usa validate_trace_text), length-gen
+  configs/       config esperimento (riproducibilità)
+```
+**Punti di estensione (il "facile a tutto")**: nuovo operatore → `OPS`; nuova
+difficoltà → `GenConfig`; nuovo dominio → nuovo generator+reduction che rispettano il
+contract Trace/serialize/validate; nuovo tokenizer → implementa `Tokenizer` ABC; nuovo
+modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
+
+## Riferimenti
+- Universal Transformer — Dehghani et al. 2018
+- Adaptive Computation Time — Graves 2016
+- Neural Turing Machine / DNC — Graves et al. 2014 / 2016
+- Recurrent-Depth Latent Reasoning — Geiping et al. 2025
+- Coconut (Chain of Continuous Thought) — Hao et al. (Meta) 2024
+- Toolformer — Schick et al. 2023
+- Neural Module Networks — Andreas et al. 2016
+- "Frozen" (multimodal few-shot) — Tsimpoukelli et al. 2021
+- TinyStories — Eldan & Li 2023
+- Physics of Language Models (iGSM) — Allen-Zhu et al.
+- Grokking — Power et al. 2022
+- nanoGPT — Karpathy
+- Block Diffusion / BD3-LM — Arriola et al., ICLR 2025 (arxiv 2503.09573)
+- Diffusion-in-Diffusion — 2026 (arxiv 2601.13599); Esoteric LMs (arxiv 2506.01928)
+- Large Concept Models — Meta 2024 (arxiv 2412.08821)
+- Dynamic Large Concept Models — 2026 (arxiv 2512.24617)
+
+---
+
+## Log
+- **2026-06-21** — Creata cartella + design notes. Fase DESIGN, nessun codice.
+  Definita la visione (core ricorsivo + moduli congelati chiamati in latent
+  space), mappata sul prior art, identificato il nodo cruciale (l'interfaccia) e
+  proposto il primo esperimento (aritmetica multi-step, A vs B, regime soft).
+  Prossimo: Valerio sceglie task + regime.
+- **2026-06-21 (#2)** — Aggiunta traccia "generazione gerarchica" (sequenziale
+  tra-frasi, diffusion dentro-frase). Mappata su **BD3-LM** (ICLR 2025) e **Large
+  Concept Models** (Meta 2024). Insight chiave: è lo **stesso scheletro** del
+  tool-call in latent (core ricorsivo → direttiva latente → realizzatore).
+  Confermato tiering tool (basilari in latent / macro testuali). De-risk: core +
+  realizzatore non-diffusion prima, diffusion-chunk dopo.
+- **2026-06-21 (#3)** — Risolti punto 1 (chunk boundary: EOC appreso, fisso prima)
+  e punto 2 (regression-to-mean → il diffusion campiona una moda; per il toy si
+  usano token discreti = niente embedding space). **Scoping deciso**: Track A =
+  diffusion sequenziale su task semplice ORA; Track B = tool-calling latente,
+  separato. Task raccomandato: tracce aritmetiche a step (chunk = step), discrete
+  diffusion sui blocchi + AR tra blocchi; primo realizzatore masked-parallel poi
+  diffusion. Aperto: scelta finale del task + se realizzatore AR o diffusion al
+  primo giro.
+- **2026-06-21 (#4)** — Affinamenti Valerio: (a) EOC = il punto `.` (il modello
+  decide la lunghezza del chunk mettendo il punto; supervisione gratis, netto in
+  dominio controllato). (b) **La multimodalità è proprietà del task**: per un
+  reasoner deterministico la regression-to-mean sparisce → diffusion non serve;
+  paga solo su target ad alta entropia (superficie linguistica, branching).
+  Principio: abbinare generatore ↔ entropia del target. Caveat: imporre ordine
+  canonico; il branching resta multimodale. Esperimento: deterministico vs
+  superficie-variata per misurare quando il diffusion aiuta.
+- **2026-06-21 (#5)** — Valerio: ordine NON fissato (multimodalità voluta) →
+  tenere il diffusion. Definito **Task Track A v0**: riduzione di espressioni
+  aritmetiche a ordine libero. Precisato il meccanismo per token discreti: one-shot
+  parallel mescola le mode (passi invalidi tipo `3*6=30`) = analogo discreto della
+  regression-to-mean / "multimodality problem" NAT; il diffusion iterativo si
+  impegna su una moda → È il punto dell'esperimento. Ladder one-shot→diffusion ora
+  ha senso scientifico. Metriche: final-answer acc, step-validity, length-gen.
+  Aperto: formato traccia (proposta state-rewrite), manopole difficoltà, conferma
+  dominio.
+- **2026-06-21 (#6)** — Chiuse TUTTE le decisioni di design: dominio = riduzione
+  espressioni (ponte calcolatrice-tool Track B), formato = state-rewrite, notazione
+  = **(b) prefisso/S-expression**, LaTeX/Wolfram scartati per la v0, difficoltà =
+  start piccolo. Pre-flight RAM: Mac M4 16 GB, 0 swap, toy <1 GB → RAM non
+  vincolante. **Pronti**: prossimo passo = generatore Python (al "vai" di Valerio).
+- **2026-06-21 (#7)** — ✅ **Generatore COSTRUITO e verificato.** Pacchetto modulare
+  `tiny_reasoner/` (expr · generator · reduction · serialize · dataset) + `tests/`
+  (**18/18 OK**, incl. fuzz 1000 tracce + validatore che becca valore/riscrittura
+  errati e EOC mancante). Dataset esempio: 300 tracce depth 2-3, steps min/med/max
+  = 3/7/7. **Multimodalità confermata**: 1 espressione depth-3 → **71 tracce valide
+  distinte** su 200 ordini casuali. `validate_trace_text` = motore della futura
+  metrica step-validity. Output esempio: `/tmp/tr_d2_3.{jsonl,txt}`.
+  Oss.: con `*` e depth 3 i valori crescono (es. 90000) → più digit da predire; per
+  il primo smoke valutare value-range più piccolo o mix con `+` prevalente
+  (manopola, non ora). **Prossimo**: harness modello (tokenizer char-level +
+  baseline realizzatore one-shot, poi diffusion).
+- **2026-06-21 (#8)** — ✅ **Tokenizer costruito** (`CharTokenizer`, char/digit-level,
+  interfaccia stile HF, vocab 24, special `<pad>/<mask>/<bos>/<eos>`; `<mask>` pronto
+  per masked-parallel/diffusion). Test **25/25**. Framework verificato: **torch 2.11 +
+  MPS=True**, mlx assente → scelta **PyTorch+MPS** (conferma Valerio pending). v0
+  ristretta a **interi + somme/sottrazioni** (`--ops '+-'`): numeri piccoli (es.
+  -17/45/6), risolve anche il problema dei digit grandi. Sample `/tmp/tr_addsub.*`.
+  Documentata l'architettura estensibile. Prossimo: `encoding.py` (traccia↔tensori) +
+  `model/base` ABC + baseline one-shot.
+- **2026-06-21 (#9)** — ✅ **Layer modello costruito** (encoding · model/base+oneshot ·
+  eval/metrics · train) — **30/30 test**. Primo training one-shot su MPS: 0.85M params,
+  seq 405 (max_ctx 341 + chunk 64), 20128 esempi. **Misurato: ~135s/epoca** (mia stima
+  1.5-3min era 5× ottimista — seq² + overhead MPS; lezione: misurare 1 epoca PRIMA di
+  stimare). loss 1.87→1.64 a ep2, TF chunk-acc 0.000 (metrica severa + fatica attesa
+  del one-shot; il segnale vero è il rollout step-validity a fine run).
+  **Piano O10 SENZA ridurre modello/qualità** (waste-elimination, non shrink):
+  (1) **length-bucketing** — seq 405 è quasi tutto padding, attention O(seq²) sprecata
+  → batch pad alla propria lunghezza [leva #1]; (2) precompute tensori 1 volta (no
+  collate Python per-step); (3) batch 256-512 (amortizza overhead MPS); (4) bf16
+  autocast; (5) fast-path SDPA (nested-tensor off per norm_first). **Metodo: profilare
+  prima** (collate vs fwd vs bwd), applicare leva top, ri-misurare. Modello invariato
+  (0.85M, d128/4L).
+- **2026-06-21 (#10)** — Run depth2-3 completato: loss 1.87→1.46, rollout/chunk-acc
+  **0.000**. **Diagnostico (no retrain)**: plumbing valutazione VERIFICATO (decode
+  roundtrip 234/234; perfect-rollout 1.0/1.0) → 0.000 è REALE, non bug. Cause: (a)
+  undertrained; (b) **confound**: chunk state-rewrite ~80% copia → il one-shot fallisce
+  sulla copia, sommerge la multimodalità; (c) niente ckpt/sample dump. **Bench MPS
+  sicuro** (modello invariato d128/4L): seq è IL costo — batch32 seq150 **48ms/step**
+  (MPS) vs CPU 123ms; batch grandi @seq405 → **9GB wired → thrashing** (RAM 16GB
+  tirata, tenere batch piccoli). → depth-2 dà già ~10× sul loop. Aggiunti
+  `check_reduction_only`, `current_state_from_context`, `single_step_metrics`,
+  `dump_samples`, checkpoint+sample-dump in train.
+- **2026-06-21 (#11)** — ✅ Retrain **depth-2** (2500 tr, batch 32, 8 ep, seq ~131).
+  **Timing AZZECCATO**: 10.3s/epoca (predetto ~11), ~2min. loss 1.68→0.80. Rollout
+  step-validity 0.000, **single-step reduction-validity = 1.5%** (interpretabile).
+  **Sample dump = failure mode chiaro**: struttura imparata (siti riducibili VERI +
+  skeleton `(op a b)=v ; stato .`) ma fallisce su (a) **coerenza token** (garbling
+  `=--`,`)))`,doppi = **mode-blending da predizione parallela = ipotesi CONFERMATA**);
+  (b) **aritmetica** (14+8=20 invece di 22). Ckpt `/tmp/tr_oneshot_depth2.pt`. Baseline
+  = FLOOR reale. **Prossimo: realizzatore discrete-diffusion** (refinement iterativo →
+  fix garbling) vs one-shot su reduction-validity. Aritmetica → motiva Track B.
+- **2026-06-21 (#12)** — **Markov context (idea Valerio) = VINTO**: contesto = solo
+  stato corrente (task memoryless) → seq 405→62, epoca 135s→~4s (~30×). Confronto
+  one-shot vs diffusion (depth-2 markov, 12 ep): diffusion **loss più bassa** (0.33 vs
+  0.64) ma **GENERA PEGGIO** (reduction-validity 1.5% vs one-shot **6%**); sample più
+  garbled. Diagnosi (no retrain, steps 4/8/16/36): rv 0.9-1.4% → **non è lo schedule**,
+  il collo è la **ri-emissione discreta/copia** dello stato in token coordinati.
+  Checkpoint `/tmp/tr_{oneshot,diffusion}_depth2.pt`.
+- **2026-06-21 (#13) — IDEA ARCHITETTURA Valerio (da esplorare, prossima fase)**:
+  loop ricorrente dove ogni step è un **diffusion che riscrive TUTTO lo stato**,
+  passando tra step solo il **LATENT** (non il testo), decodificabile per **audit**.
+  = latent recurrent reasoning (Coconut / recurrent-depth) + update diffusion + spazio
+  decodificabile (LCM/SONAR-like). **PRO**: evita il garbling da copia discreta (proprio
+  ciò che ci ha fregato al livello testo). **CONTRO**: deriva degli errori nel latente
+  continuo (niente re-ancoraggio; gli stati discreti sono auto-correttivi/checkpoint) +
+  audit solo se i latenti restano sul manifold decodificabile. **Via pragmatica**:
+  ragiona in latente ma RI-ANCORA periodicamente a uno stato discreto valido
+  (decode+re-encode) → corregge deriva + audit gratis. Build più grosso: encoder +
+  transizione latente diffusion + decoder + training nel latente.
+- **2026-06-21 (#14)** — **Analisi errori (no retrain, 1200 step)**. RISULTATO CHIAVE:
+  one-shot sito-giusto = **50% con 1 scelta (deterministico) vs 0% con 2 scelte
+  (multimodale)** → multimodalità CONFERMATA quantitativamente come causa del fallimento
+  del parallelo (ipotesi centrale del progetto). Breakdown one-shot: malformato 67% |
+  sito 33% | valore 6% | copia 11% | full 3% (errori a cascata forma→sito→aritmetica→
+  copia). Diffusion: **malformato 96%** → campionamento iterativo ROTTO (mismatch
+  train/inferenza: token rivelati VERI in training, self-generati in inferenza →
+  garbage propagato). Bug fixabile, non bocciatura. **Precisione**: fp32. Quantizzare/
+  prunare ORA = **PREMATURO** (modello 0.85M; fase "funziona?" non "efficienza";
+  quantizzazione = asse diverso dalla tesi architetturale). **Reco**: prima del latente,
+  FIXARE il sampling diffusion (es. remasking dei low-confidence / self-conditioning)
+  per un test equo sul multimodale.
+- **2026-06-21 (#15)** — Diffusion FIXATO (bug trovati: (a) attenzione blocco
+  inconsistente train/inferenza, (b) sampler senza remasking → riscritto MaskGIT cosine
+  + remasking). Fix reali ma marginali: malformato 96→89%, rv 1.5→2.5%; **resta molto
+  sotto il one-shot** (rv 6%, malf 67%), sample ancora garbled. Hp NON confermata.
+  Breakdown: one-shot full 3% vs diffusion 0%; caso a 2 siti entrambi ~0%.
+  **LETTURA: riprodotto il Flexibility Trap** (paper giorno 1) a scala-giocattolo: la
+  generazione parallela/diffusion fatica sulla struttura sequenziale rigida; il refinement
+  non recupera. **Mai testato l'AR puro** (probabile vincitore). **Conseguenza: rafforza
+  la via LATENTE** (il garbling è artefatto della sintassi discreta; nel latente non c'è
+  sintassi da rompere). Decisione aperta: (1) AR baseline per inchiodare, (2) pivot
+  latente, (3) milestone. Reco: 1 poi 2.
+- **2026-06-21 (#16) — REVIEW Opus (verdetto netto, ci corregge)**: l'esperimento NON può
+  rispondere a diffusion-vs-oneshot: entrambi 2-6% per **ARTEFATTO della COPIA**, non per
+  l'approccio → "Flexibility Trap riprodotto" era PREMATURO (ereditato dal confound).
+  **Causa dominante = formato state-rewrite**: ogni passo ri-emette lo stato con una
+  sottoespr sostituita da stringa di LUNGHEZZA DIVERSA → shift di tutti i char a valle; la
+  predizione parallela posizione-indipendente NON può fare copia a lunghezza variabile
+  (~80% dei token). Il "0% con 2 siti" è SINTOMO di questo, non finding sulla multimodalità.
+  Loss 0.43vs0.64 insensato (obiettivo diffusion più facile). Bug residuo probabile:
+  gestione LUNGHEZZA (L fisso/target variabile → "contenuto giusto, lunghezza sbagliata").
+  Aritmetica multi-cifra = confound. Rango: (1) formato-copia dominante (2) parallelo
+  entangled (3) undertraining secondario (4) size improbabile — **NON scalare**.
+  **PIANO reviewer-endorsed**: (1) **formato EDIT** = output solo sito scelto + valore, la
+  sostituzione la fa il codice (elimina la copia, isola il ragionamento); (2) togliere
+  aritmetica (single-digit o tool/oracolo → misurare solo site-selection); (3) **AR baseline
+  come controllo** (atteso >95% depth-2; se no = bug profondo); (4) ri-confronto oneshot vs
+  diffusion sul formato pulito; (5) poi scala/latente. NB: diagnostico bigger/longer one-shot
+  (boj85d1m3) ora solo confermativo.
+- **2026-06-21 (#17)** — Diagnostico bigger/longer (one-shot 4.77M, 30 ep, formato rewrite):
+  rv **63.5%** (era 6%!), full-step 57.5%, TF 0.567 → **size+training erano fattori GROSSI**
+  (il reviewer li sottostimava; il 6% era soprattutto undertraining+too-small, non solo copia).
+  **Formato EDIT implementato** (target = solo `(op a b) .`, il codice applica la riduzione;
+  chunk_len 37→13; nuovi: build_edit_examples, check_edit, single_step_edit, rollout_edit,
+  flag --format in train). **RISULTATO PULITO edit_site (no copia/aritmetica) → IPOTESI
+  CONFERMATA**: rv globale one-shot 77% / diffusion 77% (era 6%). Per n.siti: **1 sito
+  (determ.) one-shot 100% / diffusion 88%; 2 siti (MULTIMODALE) one-shot 30% / diffusion
+  55%** → il diffusion batte il one-shot ~2:1 sulla multimodalità (coordinazione iterativa
+  vs mode-blending); one-shot perfetto sul deterministico. final-answer oneshot 31% /
+  diffusion 40%. Cautela: 1 run (seed 0), ripetere su più seed. Ckpt
+  /tmp/tr_{oneshot,diffusion}_edit_site.pt. **Prossimo: AR baseline** (atteso ~100% anche
+  multimodale = tetto contro cui misurare).
+- **2026-06-21 (#18) — CONFRONTO A TRE × 3 SEED (edit_site, multimodalità isolata)**:
+  AGGREGATO 1 sito / 2 siti → one-shot 100% / **29%**; diffusion 88% / **56%**; AR 100% /
+  **68%**. Per-seed 2 siti: oneshot 30/28/28 (stabile), diffusion 55/49/64, AR 58/81/63.
+  **ORDINAMENTO ROBUSTO: AR > diffusion > one-shot sulla multimodalità.** Ipotesi centrale
+  CONFERMATA (diffusion batte one-shot ~2:1 sul multimodale: 56 vs 29); AR = tetto (68,
+  ordine sequenziale aiuta = Flexibility Trap sfumato); one-shot mode-blending reale e
+  stabile (~29%). Caveat: il caso 2 siti è anche lo stato più complesso (primo passo) →
+  calo 100→68 AR mescola multimodalità+complessità, ma il confronto è sugli STESSI stati →
+  isola l'architettura. Codice nuovo: model/ar.py (ARRealizer causale + teacher forcing),
+  collate_ar, /tmp/exp_3way.py. **MILESTONE**: l'esperimento ora misura il ragionamento.
+  Prossimi: (a) aritmetica asse separato (edit_val), (b) scala profondità/modello, (c)
+  via LATENTE (idea Valerio).
+- **2026-06-21 (#19) — PUNTO STRATEGICO (Valerio): per UTILITÀ serve 100% calcoli**.
+  Verità: una rete neurale non sarà MAI 100% sul calcolo esatto (approssima), nemmeno
+  scalando. → "100% corretto" NON si ottiene con modello più grande, ma con
+  **decomposizione neuro-simbolica**: la rete fa il FUZZY (scelta del passo/pianificazione),
+  un TOOL deterministico (calcolatrice/codice) fa il calcolo esatto + la sostituzione →
+  100% per costruzione. Lo facciamo già a metà (il codice applica la riduzione nel formato
+  edit). = la tesi originale di Valerio (modello piccolo che ragiona + sistemi esterni).
+  **Scalare**: serve a VALIDARE l'ordinamento (regge a depth 3-4 / modelli grandi?) non a
+  scoprire (scalando i gap si comprimono verso il tetto). **Reco rotta**: (1) TOOL-USE
+  calcolatrice sul formato edit (sblocca 100% calcoli, alto valore basso rischio) →
+  (2) depth 3-4 (rigore) → (3) via latente (scommessa architetturale). In attesa scelta.
