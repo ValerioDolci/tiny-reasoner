@@ -17,7 +17,25 @@ Gran parte è **riproduzione di letteratura nota** su un **toy custom** (non ben
 standard). Ottimo come didattica; **non è nuovo**. Per "utile + NUOVO" serve: (1) trovare
 un gap reale con lit-review mirata, (2) usare un setup comparabile, (3) costruire mirati.
 
-## Obiettivo ripresa: utile + nuovo — direzioni candidate
+## ⭐ DIREZIONE PRINCIPALE (idea Valerio, 2026-06-21) — "ricorsivo a stato fisso + tool in-loop"
+Un ragionatore con **working-memory di dimensione FISSA** che ci itera sopra (recurrent),
+e a ogni iterazione può **chiamare un tool, RIPIEGARE la risposta DENTRO lo stato fisso
+(non appenderla al contesto) e continuare a iterare**, fino all'output — **senza far
+crescere il contesto**.
+- **Vantaggio chiave**: disaccoppia profondità-ragionamento (R iterazioni, lineare) da
+  dimensione-contesto (n fisso) → attenzione O(n²) bounded comunque pensi; RAM bounded.
+  Risolve il quadratico che il nostro ricorsivo attuale NON risolve (itera lo stesso
+  contesto = R×O(n²)).
+- **Pezzi esistenti**: looped/recurrent (Universal Transformer/Huginn/Ouro), memoria fissa
+  (NTM/DNC, Recurrent Memory Transformer), tool-use (Toolformer/ReAct — ma APPENDONO al
+  contesto → cresce). La SINTESI (stato fisso + tool ripiegati in-place + zero crescita)
+  non è standard/nominata → candidato NUOVO plausibile (da confermare con lit-review).
+- **Nodo cruciale**: lo stato fisso è un collo di bottiglia (perdita di info, tensione
+  RNN-vs-transformer). Funziona a working-memory bounded (aritmetica/algoritmi/multi-hop
+  corti), fatica su long-range. DOVE sta il punto di pareggio = domanda empirica.
+- **Ripresa**: lit-review su questo synthesis → se gap, benchmark standard + costruire.
+
+## Altre direzioni candidate
 1. **Allocazione di compute "pensa-vs-delega"** [reco]: piccolo ragionatore che IMPARA ad
    allocare tra {iterare di più (think), chiamare calcolatrice, chiamare lookup-conoscenza}
    + verificatore. = la visione originale (modello piccolo che ragiona + sistemi esterni).
