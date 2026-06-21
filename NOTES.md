@@ -579,3 +579,14 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   autonomia del modello 94% vs tool 6%). Codice nuovo: tools.py (calculator), temperature
   in realize (3 modelli), rollout_retry, experiments/step2_tooluse.py. Aperto: (a) fallback
   → 100%, (b) alzare la base, (c) depth 3-4.
+- **2026-06-21 (#21) — STEP 3 scaling** [git step 3] (small 0.8M vs medium 4.8M, 25 ep,
+  seed 0). 2siti / auto-r1 / auto-r8: one-shot 27/23/63 → 33/26/59; diffusion 66/55/81 →
+  67/63/82; AR 62/62/93 → 70/69/91. **CONCLUSIONI**: (1) **lo scaling rende poco** sul task
+  pulito (6× params → ~+7pt); il collo è l'APPROCCIO non la capacità (diverso dal formato-
+  copia dove la capacità aiutava la fotocopiatura). (2) **Correzione onesta**: AR ≈ diffusion
+  (vicini ~60-70% sul multimodale); il "AR >> diffusion" di #18 era dentro il rumore-seed.
+  Robusto: one-shot nettamente peggio, AR~diffusion sopra. (3) one-shot limitato
+  STRUTTURALMENTE dal mode-blending (né scaling né retry lo salvano, ~30%/~60%). (4) per
+  UTILITA: AR piccolo + tool + retry già ~93% autonomia → scalare non è la leva.
+  **Implica**: il discreto plafona → motiva la VIA LATENTE (ricerca); per l'utilità serve un
+  TASK VERO. Bivio: A) latente (nuova architettura), B) task reale neuro-simbolico.
