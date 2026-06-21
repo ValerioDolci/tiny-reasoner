@@ -8,6 +8,22 @@ Il maestro NON passa i propri pesi/logit (no distillazione). Dà: **curriculum**
 **verifica** (checker simbolico = feedback continuo), **hint/scaffolding** (poi sfumati),
 e **promuove solo a mastery** raggiunta. Esami sempre su problemi **mai visti**.
 
+## DECISIONE PRESA (Valerio, 2026-06-21): OPZIONE 1 — successo del task
+Non studiamo la *coverage* multimodale (su task confluente è academic, zero resa). Obiettivo:
+il ragionatore **RISOLVE** affidabilmente delegando ai tool; qualsiasi percorso valido va bene.
+Implicazioni (sovrascrivono dove in conflitto):
+- **Stadio 2 riformulato**: "selezione di UN passo valido su input più duri" (NON coverage).
+  Il collasso su un percorso è accettabile/atteso.
+- **Ogni numero in DOPPIO**: GREZZO (no-retry, greedy) + HARNESS (verify+retry). Mai citare
+  solo l'harness.
+- **Esami = generalizzazione vera**: depth-extrapolation (train ≤k, test >k) + strutture
+  mai viste; non split iid.
+- **Segnale**: bootstrap supervisionato (stadi 0-1) → **expert-iteration filtrata dal
+  verifier** dallo stadio 2 (NON MLE su riduzioni enumerate dall'oracolo = distillazione).
+- **Studente**: SSM primario + AR control (oracolo di sanità). Fisso in Sessione 1;
+  crescita adattiva = Fase 2 (de-rischiata). Tenere in tasca l'opzione 3 (task non-confluente)
+  se in futuro vogliamo che "la scelta del percorso conti".
+
 ## 1. Lo studente (architettura) — proposta
 - **Primario**: il **ragionatore ricorsivo/SSM a stato fisso** (attention-free, param-efficient,
   allineato alla visione "modello piccolo + tool esterni"). Motivo: è l'architettura di
