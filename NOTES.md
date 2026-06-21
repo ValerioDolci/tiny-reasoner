@@ -590,3 +590,23 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   UTILITA: AR piccolo + tool + retry già ~93% autonomia → scalare non è la leva.
   **Implica**: il discreto plafona → motiva la VIA LATENTE (ricerca); per l'utilità serve un
   TASK VERO. Bivio: A) latente (nuova architettura), B) task reale neuro-simbolico.
+- **2026-06-21 (#22) — STEP 4 via latente, fase A: AUTOENCODER** [git step 4]. stato
+  (sequenza token) ⟷ z (d_latent 64) via encoder mean-pool + decoder AR condizionato su z.
+  **Ricostruzione ~93% su stati MAI visti** (recon-val, picco 94%; recon-train ~97-99%) →
+  spazio latente DECODIFICABILE (audit OK), base solida. Bug trovato+fixato: la generazione
+  allungava la sequenza (mismatch col teacher-forcing a lunghezza fissa) → niente EOS →
+  garbage; fix = generazione a lunghezza fissa come l'AR (overfit 40/40 dopo fix). Codice:
+  model/latent.py (LatentAutoencoder), experiments/step4_latent.py. **Fase B (step5) in
+  corso**: transizione MSE z→z' + test regression-to-mean sul multimodale.
+- **2026-06-21 (#23) — STEP 5 via latente fase B: transizione MSE + test multimodalità**
+  [git step 5]. Validità prossimo-stato decodificato: **1 sito (determ.) 31% | 2 siti
+  (multimodale) 1%** (gap 30×). (1) **REGRESSION-TO-MEAN CONFERMATA**: la MSE media i due z
+  validi → decode né l'uno né l'altro (es. stato `(- (- 11 18) (- 10 17))`, validi
+  `(- (- 11 18) -7)`/`(- -7 (- 10 17))`, decode `(- -11 (- 7 18))`). (2) **SCOPERTA**: anche
+  il deterministico è basso (31%) → **il latente continuo+decoder è FRAGILE** (piccolo
+  errore in z → decode sbagliato; niente rete di sicurezza del discreto = errori non si
+  ri-ancorano, come previsto al turno 1). Implica: latente difficile per 2 motivi distinti
+  (multimodalità→serve diffusion/sampling nel latente; fragilità→serve latente robusto es.
+  VQ). Il discreto neuro-simbolico (step1-3) funziona perché ogni stato è un checkpoint
+  valido auto-correttivo — il latente perde questo. Codice: experiments/step5_latent_transition.py,
+  Transition (MLP MSE). Prossimo: fase C diffusion-in-latent (chiude la domanda), o conclusione.
