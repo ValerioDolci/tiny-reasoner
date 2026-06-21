@@ -76,3 +76,45 @@ class LatentAutoencoder(nn.Module):
             if all(done):
                 break
         return out
+
+
+class LatentDiffusion(nn.Module):
+    """DDPM NEL LATENTE: denoiser condizionato su z(stato) per CAMPIONARE z(stato_dopo).
+    Campiona UNA moda da p(z'|z) invece di mediarne due (MSE) → dovrebbe gestire la
+    multimodalità senza il garbling della sintassi discreta.
+    """
+    def __init__(self, d_latent, T=100, hidden=256, t_dim=64):
+        super().__init__()
+        self.T = T
+        betas = torch.linspace(1e-4, 0.02, T)
+        self.register_buffer("betas", betas)
+        self.register_buffer("abar", torch.cumprod(1.0 - betas, 0))
+        self.t_emb = nn.Embedding(T, t_dim)
+        self.net = nn.Sequential(
+            nn.Linear(2 * d_latent + t_dim, hidden), nn.GELU(),
+            nn.Linear(hidden, hidden), nn.GELU(),
+            nn.Linear(hidden, d_latent))
+
+    def _eps(self, zt, t, cond):
+        return self.net(torch.cat([zt, cond, self.t_emb(t)], dim=-1))
+
+    def loss(self, z0, cond):
+        B = z0.size(0)
+        t = torch.randint(0, self.T, (B,), device=z0.device)
+        ab = self.abar[t].unsqueeze(-1)
+        eps = torch.randn_like(z0)
+        zt = ab.sqrt() * z0 + (1 - ab).sqrt() * eps
+        return ((self._eps(zt, t, cond) - eps) ** 2).mean()
+
+    @torch.no_grad()
+    def sample(self, cond):
+        B, d = cond.shape
+        z = torch.randn(B, d, device=cond.device)
+        for ti in reversed(range(self.T)):
+            t = torch.full((B,), ti, device=cond.device, dtype=torch.long)
+            ab = self.abar[t].unsqueeze(-1)
+            beta = self.betas[t].unsqueeze(-1)
+            eps = self._eps(z, t, cond)
+            mean = (z - beta / (1 - ab).sqrt() * eps) / (1.0 - beta).sqrt()
+            z = mean if ti == 0 else mean + beta.sqrt() * torch.randn_like(z)
+        return z

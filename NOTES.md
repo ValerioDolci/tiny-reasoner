@@ -610,3 +610,19 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   VQ). Il discreto neuro-simbolico (step1-3) funziona perché ogni stato è un checkpoint
   valido auto-correttivo — il latente perde questo. Codice: experiments/step5_latent_transition.py,
   Transition (MLP MSE). Prossimo: fase C diffusion-in-latent (chiude la domanda), o conclusione.
+- **2026-06-21 (#24) — STEP 6 via latente fase C: diffusion-in-latent vs MSE** [git step 6].
+  Validità prossimo-stato: MSE 32%(1sito)/0%(2siti); **diffusion-in-latent 0%/0% (peggio!)**.
+  Il DDPM nel latente NON risolve: il sampling dà z' nella regione giusta ma non abbastanza
+  preciso per il decoder FRAGILE → 0%. **CONCLUSIONE latente**: il collo NON è (solo) la
+  regression-to-mean ma la **FRAGILITA del latente continuo+decoder** (ipersensibile, nessun
+  re-ancoraggio). Codice: model/latent.py LatentDiffusion, experiments/step6_latent_diffusion.py.
+- **2026-06-21 (#25) — RASSEGNA biblio/github** (validano i filoni + vie d'uscita):
+  **dLLM** (github ZHZisZZ/dllm) = codebase pronto diffusion discreta (MDLM/BD3-LM/Edit Flows)
+  + reasoning + diffu-GRPO → riusabile ("Edit Flows" parente del nostro formato edit).
+  **Coconut** (wassname/coconut, arxiv 2412.06769): tiene il latente multi-path e NON decodifica
+  mid-reasoning → schiva la brittleness. **LatPlan/"Classical Planning in Deep Latent Space"**
+  (Asai 2017): autoencoder → latente DISCRETO/binary + planner = risposta diretta alla nostra
+  FRAGILITA (latente discreto/VQ robusto). **Recurrent-depth** (Huginn/Ouro) = core ricorsivo.
+  **PEIRCE/LLM-ARC/survey "Trust but Verify"** = il nostro step2 (generate-verify-retry) è
+  pattern noto. → 2 vie d'uscita brittleness: (1) latente discreto VQ (LatPlan), (2)
+  non-decodificare-mid (Coconut).
