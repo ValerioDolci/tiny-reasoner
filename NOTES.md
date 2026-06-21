@@ -654,3 +654,14 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   (Universal Transformer/ACT/Huginn) + limite onesto. **META** (domanda Valerio): stiamo
   riproducendo letteratura nota; valore vero = integrazione agentica (9b) o benchmark
   standard. Codice: experiments/step9a_recurrent_depth3.py.
+- **2026-06-21 (#29) — STEP 10 backbone ATTENTION-FREE (SSM stato-fisso)** [git step 10].
+  SSM minimale (ricorrenza diagonale gated, stato di=256, attention-free, puro PyTorch MPS,
+  6.4s/epoca depth-2 = fattibile), 0.54M params, edit_site depth-2. Validità: **1 sito 99%,
+  2 siti (multimodale) 35%** (rif. step1: one-shot 100/29, diffusion 88/56, AR 100/68).
+  **LETTURA**: la base attention-free RAGIONA (deterministico 99% = come i transformer) MA
+  sul multimodale (35%) sta dietro ad AR (68%)/diffusion (56%), sopra one-shot (29%). Causa:
+  lo **stato diagonale compresso perde la struttura precisa** per scegliere+ricopiare UNO
+  specifico sotto-albero tra più siti (l'attenzione accede a ogni posizione, l'SSM no).
+  → base FUNZIONA; il gap multimodale indica DOVE migliorare = **espressività dello stato**
+  (leve: expand/di, stato non-diagonale Mamba-style, selettività). Conferma empirica del
+  collo dello stato fisso. Codice: model/ssm.py, experiments/step10_ssm.py.
