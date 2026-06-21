@@ -635,3 +635,12 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   latent reasoning è difficile. Caveat: VQ spingibile (più codici/EMA/dati) ma a parità
   budget il gap è enorme. Il discreto-a-token neuro-simbolico (step1-3, ~94%) resta il
   vincitore. Codice: model/latent.py ProductVQ/VQAutoencoder, experiments/step7_vq_latent.py.
+- **2026-06-21 (#27) — STEP 8 core RICORSIVO (recurrent-depth, idea Valerio)** [git step 8].
+  Blocco 2-layer iterato R volte (weight-tied), 0.41M params (metà AR). Validità multimodale
+  (2 siti) al variare di R test-time: R=1 28% → R=2 **63%** → R=4 61% → R=8 58% (1-sito
+  54/100/100/98%). **(1)** iterare AIUTA molto (R=1→R=2: 28→63%) = test-time compute
+  confermato. **(2)** parameter-efficient: 0.41M (½ AR) matcha l'AR (100%/68%) → weight-tying
+  + iterazione, idea del core ricorsivo VALIDATA. **(3)** plateau a R=2 (task facile; depth
+  3-4 servirebbe R alto). Caveat: matcha ma non batte l'AR sul multimodale (~63 vs 68) — il
+  tetto ~60-68% è del task/approccio. **CONTRASTO**: A (VQ) fallito, D (ricorsivo) riuscito.
+  Codice: model/recurrent.py, experiments/step8_recurrent.py.
