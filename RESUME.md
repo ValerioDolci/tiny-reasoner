@@ -34,6 +34,14 @@ crescere il contesto**.
   RNN-vs-transformer). Funziona a working-memory bounded (aritmetica/algoritmi/multi-hop
   corti), fatica su long-range. DOVE sta il punto di pareggio = domanda empirica.
 - **Ripresa**: lit-review su questo synthesis → se gap, benchmark standard + costruire.
+- ✅ **LIT-REVIEW FATTA** (vedi `BIBLIO.md`): architettura GIÀ tracciata (SSM/Mamba =
+  stato fisso lineare; Huginn = recurrent-depth; Coconut/compression = condensazione;
+  "Thinking States" 2602.08332 = contesto statico; "Tiny Recursive Reasoning with Mamba-2"
+  2602.12078 su ARC = ~80% l'idea, manca SOLO il tool). **GAP CONFERMATO**: il survey
+  2507.06203 elenca come problema APERTO il "tool nel loop latente senza appendere al
+  contesto" = il nostro pezzo. **Target**: tiny recursive SSM reasoner + tool-folding
+  in-loop, su ARC/algorithmic. Ripresa: leggere a fondo 2602.12078 + 2507.06203 §tool,
+  poi prototipare il tool-folding.
 
 ## Altre direzioni candidate
 1. **Allocazione di compute "pensa-vs-delega"** [reco]: piccolo ragionatore che IMPARA ad
