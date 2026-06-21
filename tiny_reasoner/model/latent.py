@@ -118,3 +118,50 @@ class LatentDiffusion(nn.Module):
             mean = (z - beta / (1 - ab).sqrt() * eps) / (1.0 - beta).sqrt()
             z = mean if ti == 0 else mean + beta.sqrt() * torch.randn_like(z)
         return z
+
+
+class ProductVQ(nn.Module):
+    """Product quantization di z: divide z in M parti, quantizza ognuna su un codebook
+    da K voci → ogni stato diventa M codici DISCRETI. Atteso: i codici 'snappano' a stati
+    validi (robusto) e la transizione può predirli in modo categorico (no regression-to-mean).
+    """
+    def __init__(self, d, M=8, K=64, beta=0.25):
+        super().__init__()
+        assert d % M == 0
+        self.M, self.K, self.dc, self.beta = M, K, d // M, beta
+        self.codebooks = nn.Parameter(torch.randn(M, K, self.dc) * 0.1)
+
+    def quantize(self, z):
+        B = z.size(0)
+        zc = z.view(B, self.M, self.dc)                                  # (B,M,dc)
+        d2 = ((zc.unsqueeze(2) - self.codebooks.unsqueeze(0)) ** 2).sum(-1)  # (B,M,K)
+        codes = d2.argmin(-1)                                            # (B,M)
+        zq = self.lookup(codes)
+        vq = ((zq.detach() - z) ** 2).mean() * self.beta + ((zq - z.detach()) ** 2).mean()
+        zq_st = z + (zq - z).detach()                                    # straight-through
+        return zq_st, codes, vq
+
+    def lookup(self, codes):
+        B = codes.size(0)
+        parts = torch.stack([self.codebooks[m][codes[:, m]] for m in range(self.M)], dim=1)
+        return parts.reshape(B, self.M * self.dc)
+
+
+class VQAutoencoder(LatentAutoencoder):
+    """Autoencoder con collo di bottiglia DISCRETO (product-VQ) su z."""
+    def __init__(self, *args, M=8, K=64, **kw):
+        super().__init__(*args, **kw)
+        self.pq = ProductVQ(self.to_latent.out_features, M, K)
+
+    def forward(self, tokens, attn, dec_in, dec_attn):
+        zq, _, vq = self.pq.quantize(self.encode(tokens, attn))
+        return self._decode(zq, dec_in, ~dec_attn), vq
+
+    def encode_codes(self, tokens, attn):
+        with torch.no_grad():
+            _, codes, _ = self.pq.quantize(self.encode(tokens, attn))
+        return codes
+
+    @torch.no_grad()
+    def generate_codes(self, codes, max_len=None, device="cpu"):
+        return self.generate(self.pq.lookup(codes), max_len=max_len, device=device)

@@ -626,3 +626,12 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   **PEIRCE/LLM-ARC/survey "Trust but Verify"** = il nostro step2 (generate-verify-retry) è
   pattern noto. → 2 vie d'uscita brittleness: (1) latente discreto VQ (LatPlan), (2)
   non-decodificare-mid (Coconut).
+- **2026-06-21 (#26) — STEP 7 via latente A: VQ DISCRETO (product-VQ)** [git step 7].
+  recon-val VQ **21%** (vs AE continuo 93%!) → il VQ-AE memorizza train (overfit 40/40) ma
+  NON generalizza: il collo DISCRETO non interpola (combinazioni di codici nuove non
+  decodificano). Validità transizione (CodeTransition AR sui codici): 1sito 5% / 2siti 0% →
+  PEGGIO del continuo. **LEZIONE**: tensione vera — continuo generalizza (93%) ma fragile;
+  discreto robusto-per-stato ma non generalizza (21%). Nessuno vince facile = perché il
+  latent reasoning è difficile. Caveat: VQ spingibile (più codici/EMA/dati) ma a parità
+  budget il gap è enorme. Il discreto-a-token neuro-simbolico (step1-3, ~94%) resta il
+  vincitore. Codice: model/latent.py ProductVQ/VQAutoencoder, experiments/step7_vq_latent.py.
