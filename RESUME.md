@@ -34,6 +34,19 @@ crescere il contesto**.
   RNN-vs-transformer). Funziona a working-memory bounded (aritmetica/algoritmi/multi-hop
   corti), fatica su long-range. DOVE sta il punto di pareggio = domanda empirica.
 - **Ripresa**: lit-review su questo synthesis → se gap, benchmark standard + costruire.
+- **Arricchimenti (idee Valerio, 2026-06-21 sera)**:
+  - **Buffer fisso a 2 regioni**: `core` piccolo persistente + `scratch` grande transitorio
+    (spazio per pensare + I/O tool). Ogni iterazione R: espandi nello scratch + chiama tool →
+    condensa nel core → azzera scratch → R+1. Bounded, no quadratico, tool-in-loop.
+    Lit: NTM/DNC + Recurrent Memory Transformer (core=memory tokens) + twist nuovo (tool-in-scratch).
+  - **Scratch LATENTE** (pensa non in linguaggio umano, à la Coconut) → più espressivo;
+    trade-off: perdi audit intermedio (resta su core decodificabile + I/O tool discreti).
+  - **Maestro-AI che GUIDA, non distilla**: curriculum + feedback + hint + verifica.
+    INSIGHT: un ragionatore latente NON si può distillare (rappresentazione diversa) → si
+    DEVE insegnare da fuori (come un maestro che non legge la mente). (a)+(b) si rinforzano.
+    Proto-maestro già presente = verificatore simbolico. Lit: curriculum learning, process
+    supervision, LLM-as-teacher. Nodo: credit-assignment "feedback-umano → processo-latente"
+    (probabile RL/curriculum). Task per testare: riduzione con operandi da CERCARE (tool lookup).
 - ✅ **LIT-REVIEW FATTA** (vedi `BIBLIO.md`): architettura GIÀ tracciata (SSM/Mamba =
   stato fisso lineare; Huginn = recurrent-depth; Coconut/compression = condensazione;
   "Thinking States" 2602.08332 = contesto statico; "Tiny Recursive Reasoning with Mamba-2"
