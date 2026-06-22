@@ -17,6 +17,13 @@ congelati, chiamabili dal latent space**. Design log completo in `NOTES.md`.
 - **Appunti sempre aggiornati** in `NOTES.md` a ogni decisione/esperimento.
 
 ## Stato corrente
-- **2026-06-21**: cartella creata + `NOTES.md` con la visione architetturale e il
-  menu esperimenti. Fase **DESIGN**, nessun codice. Prossimo passo: Valerio
-  sceglie il primo task/esperimento e il regime (soft-call vs discrete-call).
+- **2026-06-22 — PROGETTO CHIUSO (studio negativo, non-novel).** Decisione di Valerio:
+  ci si ferma, non è un contributo alla letteratura. Esito: l'idea "modello a stato/contesto
+  bounded + tool-fold in-loop che eguaglia l'attenzione full-context" **non regge a scala tiny**
+  (l'attenzione regge la ritenzione su stream lunghi, i modelli bounded crollano oltre L~8-16).
+  È riproduzione di risultati noti. **Resta utile**: la vettorizzazione dello scan SSM in
+  `tiny_reasoner/model/ssm.py` (3.7× backward, 30/30 test). Record completo dello studio in
+  `experiments/register_machine_study/` (+ README) e log decisionale in `NOTES.md` (#31→#44).
+  Se si riprende: NON dal toy — serve gap reale + benchmark standard (vedi `RESUME.md`/`BIBLIO.md`).
+- *(storico)* 2026-06-21: cartella creata, fase DESIGN. Poi: ridefinizione task con Opus →
+  macchina a registri → studio empirico → chiusura.

@@ -1,5 +1,13 @@
 # tiny-reasoner — Punto di sosta & ripresa
 
+> **⛔ PROGETTO CHIUSO (2026-06-22) — studio negativo, non-novel.** L'idea "stato/contesto
+> bounded + tool-fold in-loop che eguaglia l'attenzione full-context" non regge a scala tiny
+> (i modelli bounded crollano sulla ritenzione oltre stream corti; l'attenzione no). Riproduzione
+> di risultati noti → niente paper. Record completo in `experiments/register_machine_study/`
+> (+ README) e `NOTES.md` #31→#44. Resta utile: scan SSM vettorizzato in `ssm.py` (3.7×).
+> Il testo sotto è lo stato PRE-chiusura (la direzione "ricorsivo a stato fisso + tool in-loop"
+> è quella poi testata e non confermata empiricamente).
+
 Milestone dopo 9 step esplorativi. Per i dettagli: `FINDINGS.md` (sintesi) e `NOTES.md`
 (log completo). Git: ogni step è un commit; esperimenti in `experiments/step*`.
 

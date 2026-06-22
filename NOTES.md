@@ -674,3 +674,224 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   stato. (3) **R non estrapola** (R=8 collassa) — come step9a, serve training R-randomizzato.
   → leva per il multimodale = **stato** (expand/non-diagonale), non ricorsività. Codice:
   model/ssm.py (param R), experiments/step11_recurrent_ssm.py.
+- **2026-06-21 (#31) — SVOLTA TASK: si abbandona la riduzione aritmetica, si adotta la
+  "mini-VM a registri bounded + tabella esterna" (decisione Valerio, review Opus).**
+  MOTIVO: l'aritmetica è confluente → policy degenere ("primo sito") ottima → l'auto-inganno
+  NON veniva dall'unicità-risposta ma dal misurare un successo LOCALE (passo valido) su task
+  dove ogni passo locale-valido vince. CURA = misurare il successo GLOBALE (risposta finale
+  esatta), risposta-unica solo per renderla ben definita. TENSIONE esplicitata (Opus): OPZIONE 1
+  (esecuzione affidabile, collasso ok) vs "vero ragionamento/search" sono in conflitto; la
+  search sarebbe un CONFOUND sopra ciò che vogliamo misurare (lo stato fisso sopravvive alle
+  chiamate-tool ripiegate, in profondità?). TESI ONESTA adottata: *esecuzione tool-augmented
+  affidabile a stato/contesto bounded + estrapolazione in depth* (NON "tiny model che ragiona").
+  Difficoltà GENUINA senza rompere la risposta-unica, 3 leve: (1) fan-out/sotto-risultati
+  condivisi → DAG → working-set = PEBBLING NUMBER (stato fisso ≠ stack); (2) pianificare
+  l'ORDINE di valutazione sotto budget di stato (= scelta di ragionamento vera, no confluenza
+  answer); (3) opcode/operandi NELLA tabella → discovery+eval online (tool load-bearing).
+  REFRAME: registri = stato fisso, tabella = tool → "bounded-state" letterale; aggancio a
+  learning-to-execute/RASP, differenziazione da NTM/Memory-Net (lì memoria appresa/append; qui
+  esterna + fold in stato fisso). LEVA CALIBRATA upgrade: capacità registri ↔ max pebbling
+  risolvibile. METRICHE anti-auto-inganno: accuracy finale esatta SINGLE-SHOT (no retry in
+  harness di misura), mod-p (guessing 1/p), tabella alta-entropia per-problema, TOOL-ABLATION
+  (corrompi tabella → deve crollare), baseline solo-struttura a chance, accuracy(depth, pebbling)
+  con train≤k/test>k. ESPERIMENTO-KILLER (il "paper"): curva di crossover fold-in-stato vs
+  append-al-contesto al crescere della profondità. RISCHIO #1: budget di stato troppo generoso
+  → task triviale → maestro vacuo → calibrare il generatore al BORDO della capacità.
+  SCOPE: B1 (albero, opcode fissi, operandi-da-lookup) → B2 (DAG fan-out + opcode-in-tabella)
+  → B3 (+pianificazione ordine), in sequenza.
+- **2026-06-21 (#32) — B1 GENERATORE VALIDATO** (smoke test /tmp/b1_genprobe.py, fig
+  /tmp/b1_genprobe.png). p=97, n_symbols=16, depth∈[2,5], N=30k. Sanity check TUTTI ok:
+  [1] risposta uniforme (max-bin 0.0117 vs 1/p 0.0103, 97/97 bin); [2] decorrelazione
+  superficie (corr risposta↔#nodi/depth/ershov tutte <0.003); [3] baseline solo-struttura
+  0.0117 = chance; [4] tool load-bearing (risposta cambia 98.8% ricampionando la tabella).
+  Manopola difficoltà = numero di Ershov/Sethi-Ullman (registri minimi): a depth[2,5] sta su
+  ershov 3 (61%) / 4 (36%) / 5 (3%) → per calibrare "al bordo" spingere verso alberi
+  bilanciati (ershov↑). Repr: prefisso con foglie simboliche (riusa expr.py-style). DATI
+  PRONTI prima di ogni modello (lezione #1). PROSSIMO: wiring B1 nell'infra reale + studente.
+- **2026-06-21 (#33) — B1 APPEND-ARM one-shot = FALLIMENTO INFORMATIVO (correzione disegno).**
+  Smoke /tmp/b1_append.py: contesto = programma (valori risolti 'eval' o tabella inline
+  'lookup'), target = RISPOSTA FINALE a 2 cifre one-shot, AR(0.82M)+SSM(0.55M), depth 2-4.
+  RISULTATO: **eval arm a CASO** (0.8% ≈ 1/97) per entrambi i modelli (25/16 epoche). Lookup
+  arm killato (destinato a caso, SSM lento a T=174). SANITY discriminante /tmp/b1_sanity.py:
+  depth-1 'a op b mod 97' con split train/test sulle coppie → **test 99.8% (train 100%),
+  grokking entro ep30**. CONCLUSIONE: NON è un bug (pipeline/encoding/metrica corretti; una
+  singola op modulare si impara e GENERALIZZA); il fallimento depth 2-4 è **profondità +
+  one-shot** = lezione #3 confermata sul nuovo task (no calcolo esatto multi-step one-shot).
+  ERRORE MIO: ho operazionalizzato "metrica = risposta finale" come ONE-SHOT, rimettendo sulla
+  rete il pezzo che il progetto ha già dimostrato dover delegare al tool. mod-p peggiora
+  (risposta pseudo-casuale, no appiglio magnitudine). CORREZIONE: B1 va reso **STEP-WISE col
+  tool** (= formato EDIT collaudato steps 1-3, model sceglie il sito/lookup, il codice calcola
+  mod-p e RIPIEGA il valore nello stato) e la metrica = **risposta finale via rollout greedy
+  della traccia, single-shot per-passo, no retry in headline**. Il "tool-folding" diventa
+  naturale (lookup + reduce che si ripiegano). Riusa reduction.py/serialize.py(check_edit)/
+  build_edit_examples + rollout (step2). PROSSIMO: wiring B1 step-wise (simboli+tabella+mod-p
+  sopra l'infra edit esistente) + rollout final-answer.
+- **2026-06-21 (#34) — B1.0 STEP-WISE mod-97 baseline (/tmp/b1_stepwise.py).** Riusa
+  build_edit_examples/check_edit/rollout_edit con OPS mutato in-place a mod-97. depth 2-4,
+  2500 traces (20720 esempi edit), val 300, metrica = risposta finale rollout. **AR (0.81M,
+  25ep): GREEDY 61.3% / retry4 92.0% | d2 95% d3 72% d4 15%** → SANO, combacia con lo storico
+  (step-wise+tool funziona su mod-p; il one-shot #33 era a caso). EFFETTO PROFONDITÀ netto
+  (errori compongono sui passi). **SSM (0.55M, 16ep): GREEDY 3.3% / retry4 4.7% | d2 9% d3 0
+  d4 0** = QUASI ZERO, inatteso. ⚠️ ANALISI: NON concludere nulla sull'SSM — (1) UNDERTRAIN
+  by-design (16ep vs AR 25ep, dato a SSM meno budget per risparmiare tempo) su task più duro
+  (mixed depth 2-4, ctx lungo); CONFLITTO con step10 dove il plain SSM faceva depth-2
+  single-step VALIDITY 99% (ma: 20ep su depth-2 ONLY). Quasi certo undertraining, NON
+  fondamentale. (2) BLOCKER VERO: **runtime 3380s = 56min**, dominato dal loop-su-T in Python
+  dell'SSM (ssm.py scansione sequenziale, T≈121). Impraticabile per iterare (B1.1/B1.2/B2
+  peggiorano). DECISIONE PENDENTE (proposta a Valerio): **vettorizzare la scansione SSM**
+  (parallel/associative scan, numericamente stabile, smoke-test vs loop) in ssm.py → studente
+  primario, sblocca tutto → poi ri-allenare SSM con budget pari ad AR e avere la baseline vera.
+  Diagnostica veloce alternativa: single_step_edit validity per-depth (1 realize/esempio).
+  AR baseline da tenere: 61/92, d2 95/d3 72/d4 15.
+- **2026-06-21 (#35) — DIAGNOSTICA opzione 3 (/tmp/b1_diag.py): SSM < AR a budget PARI.**
+  20ep uguali, depth 2-3. STEP-VAL per profondità stato: AR d1 100/d2 84/d3 45; **SSM d1 66/
+  d2 34/d3 6**. ROLLOUT greedy: AR d2 38/d3 0; SSM d2 0/d3 0. VERDETTO: NON era solo
+  l'handicap di epoche — a budget pari l'SSM è sotto a OGNI profondità (già d1=copia banale:
+  66 vs 100) → svantaggio architetturale REALE su questo formato edit-COPIA (coerente step10:
+  attenzione=accesso posizionale, stato diagonale no). CAVEAT: entrambi undertrained in config
+  veloce (AR d2 38 qui vs 95 in B1.0); SSM più piccolo (0.54 vs 0.81M). NUANCE CHIAVE: il
+  formato 'ricopia sotto-espressione come testo' FAVORISCE l'attenzione; la scommessa SSM è il
+  FOLD (B1.2, ripiegare valori nello stato), non copiare testo → il test giusto per l'SSM non
+  è ancora stato fatto.
+- **2026-06-21 (#36) — SSM SCAN VETTORIZZATO (patch ssm.py) + profilo.** Profilo
+  (/tmp/b1_profile.py) full config: AR train 24s/ep, SSM train **171s/ep** (~7×); rollout
+  ECONOMICO per entrambi (greedy ~0.7s/100, retry4 ~1.5-2.2s/100) → il collo è il TRAINING
+  SSM, non il rollout (mia ipotesi rollout=collo SBAGLIATA). Causa: backward sul grafo autograd
+  profondo T=121 (loop srotolato). FIX: sostituito il loop-su-T in SSMLayer.forward con SCAN
+  PARALLELO Hillis-Steele (~log2(T) passi). Correttezza: errore vs loop ~1e-7 (/tmp/scan_smoke.py).
+  Timing fwd+bwd (/tmp/scan_bwd.py): loop 520ms → parallel **139ms/step = 3.7×**. (NB: forward-
+  only il parallelo è più LENTO — il guadagno è tutto nel backward, grafo log2(T) vs T.) Tutti
+  i 30 test passano. SSM ora ~46s/ep (era 171). ETA SSM-a-convergenza B1.0 (~45-50ep): ~35-40
+  min (era ~115). PROSSIMO: run convergenza SSM su B1.0 (verdetto equo) → poi B1.2 fold (test
+  vero dello stato fisso).
+- **2026-06-21 (#37) — VERDETTO SSM + REFRAME ARCHITETTURALE (correzione punto 1).**
+  Run convergenza /tmp/b1_ssm_converge.py: SSM 50ep full B1.0 (41s/ep, 2080s). Curva greedy:
+  ep10 0 / ep20 4.2 / ep30 9.2 / ep40 7.9 / **ep50 11.7%**; per depth d2 0→31%, **d3 e d4
+  inchiodati a 0%**; retry4 finale 18.3%. vs AR (25ep) 61.3/92.0, d2 95/d3 72/d4 15. VERDETTO:
+  NON undertraining — l'SSM puro (diagonale) è strutturalmente fuori gioco sul formato edit-
+  copia (non chiude nulla oltre depth-2). Conferma definitiva step10. **REFRAME (errore
+  concettuale nel punto 1 da correggere):** la scelta 'SSM primario perché attention-free'
+  confondeva due cose: (1) il CONTRIBUTO vero = CONTESTO BOUNDED (il fold non fa crescere il
+  contesto) → risolve il quadratico da APPEND dei tool-output; (2) 'attention-free per-step' =
+  proprietà SSM utile SOLO se il contesto è lungo. Ma nel regime fold il contesto è BOUNDED per
+  costruzione → l'attenzione su uno stato bounded è O(bounded²)=costante → 'attention-free' NON
+  è richiesto. Anzi: l'attenzione dà accesso posizionale (copia/lettura precisa dello stato),
+  che è proprio ciò che manca all'SSM. LIT concorda: il target BIBLIO 'Tiny Recursive Reasoning
+  with Mamba-2' è un IBRIDO Mamba+attenzione (pure-SSM non basta). CONSEGUENZA: lo studente
+  primario dovrebbe essere un modello con ATTENZIONE su stato BOUNDED + ricorrenza + tool-fold
+  (abbiamo RecurrentRealizer = transformer ricorsivo weight-tied), NON l'SSM puro. SSM resta
+  come controllo. Il contributo (bounded-context fold) sopravvive ed è più pulito con attenzione.
+  DECISIONE PENDENTE (Valerio): rivedere studente primario SSM→ricorsivo-attenzione? + andare a
+  B1.2 fold con AZIONE COMPATTA (puntatore al sito, non testo copiato) per togliere il confound
+  copia. Offerto check Opus (reverse di una scelta del punto 1).
+- **2026-06-21 (#38) — REVIEW OPUS: boccia tutte e 3 le opzioni, 2 falle profonde.**
+  FALLA 1 (verdetto SSM contaminato): il crollo SSM è su un task di COPIA-token; la debolezza
+  SSM su copia/associative-recall è la cosa più documentata in lit (Jelassi "Repeat After Me",
+  induction heads). E sto per BUTTARE il formato-copia (azione compatta). → "SSM-primario era
+  sbagliato" è dedotto da dati contaminati = INVALIDO. Il dato dice "SSM non copia", non "SSM
+  non ragiona". FALLA 2 (il task NON stressa il contributo): nella mini-VM l'output-tool
+  SOSTITUISCE una sotto-espr → la riduzione RIMPICCIOLISCE lo stato → NESSUNA pressione ad
+  appendere da neutralizzare. Lo stato è bounded PER NATURA DEL TASK, non grazie al fold →
+  dimostro il caso facile dove il bounding è gratis. Inoltre il task è MARKOVIANO sullo stato
+  testuale osservabile → rileggere il testo ogni step rende lo stato latente RIDONDANTE → il
+  fold latente non porta NIENTE di misurabile qui. Q1: la decomposizione A(bounded)≠B(attention-
+  free) è GIUSTA, ma confondo due "bounded": #1 lunghezza-testo bounded (ce l'ho, = "ReAct
+  scratchpad con garbage collection" = THIN) vs #2 STATO-LATENTE bounded (tensore dim-fissa dove
+  il valore-tool è SCRITTO senza serializzare a testo) = IL GAP DEL SURVEY. La novità difendibile
+  esiste SOLO col fold latente (#2). Q3: il RecurrentRealizer NON è bounded nel senso giusto
+  (itera lo stesso testo R volte = R·O(n²), n cresce con la difficoltà). OGGETTO CORRETTO:
+  blocco ricorsivo weight-tied + SET FISSO DI SLOT LATENTI (dim costante) + self-attn sugli slot
+  + cross-attn su finestra bounded + FOLD = scrittura gated del valore-tool in uno slot (no
+  riserializzazione); depth = n. iterazioni (≈ Perceiver/slot-attention + recurrent-depth +
+  tool-write). CONSEGUENZA: il CORE diventa SWAPPABLE → SSM-core vs attention-core = ABLATION
+  dentro l'architettura, NON un fork da decidere prima. NON scegliere "studente primario" ora.
+  **OPZIONE 4 (mossa giusta secondo Opus):** costruire l'oggetto (slot latenti bounded +
+  recurrent depth + tool-write fold), core intercambiabile, su un task CON PRESSIONE DI
+  RITENZIONE (tabella rivelata incrementalmente OPPURE risposta che combina K risultati-tool
+  ATTRAVERSO gli step → il baseline naive DEVE appendere/crescere), SSM-vs-attn = ablation.
+  PROSSIMI (sequenza Opus): (1) costo-zero: classificare gli errori d1 SSM = SELEZIONE vs COPIA
+  (se copia domina → verdetto invalido). (2) RIDISEGNARE il task con pressione di ritenzione
+  (senza, nessuna architettura mostra il contributo). (3) esperimento decisivo: azione compatta
+  + task con ritenzione + SSM-core vs attn-core nella stessa arch a slot, budget pari per depth.
+  Cose fatte bene (Opus): A≠B è vera intuizione, vettorizzazione scan solida, istinto azione-
+  compatta e rischio Q4 corretti. PENDENTE: decisione Valerio su come procedere.
+- **2026-06-21 (#39) — STEP 1 FATTO: confound COPIA CONFERMATO, verdetto SSM RITIRATO.**
+  /tmp/b1_erranalysis.py (depth 2-3, 20ep, categorie errore per profondità). A **d1 (un solo
+  sito, ZERO selezione possibile)**: AR VALID **100%**, SSM VALID **33%** (COPY 43%, "SELECTION"
+  24% = in realtà operatore +→− sbagliato = ancora riproduzione, MALFORMED 0%). Esempi d1 SSM:
+  (+ 58 92)→(- 85 92) [58→85 trasposto], (+ 82 65)→(- 28 65), (- 86 60)→(- 68 60), (+ 52 22)→
+  (- 52 22) [op flip]. d2/d3 SSM dominati da COPY (70%, 87%); AR copia perfetto, i suoi errori
+  sono SELECTION (23% d2, 51% d3 = scelta multimodale/limite-depth, ma copia ok). CONCLUSIONE:
+  l'SSM fallisce perché **NON RICOPIA TOKEN** (trasposizioni cifre + flip operatore = associative-
+  recall, lit "Repeat After Me"/induction heads), NON perché non ragiona. Il verdetto #37 "SSM
+  strutturalmente fuori" è ARTEFATTO del formato-copia → RITIRATO. Opus aveva ragione (Falla 1).
+  → NON pivotare l'architettura su questi dati. PROSSIMO = STEP 2: ridisegnare il task con
+  AZIONE COMPATTA (output = puntatore al sito, no copia di cifre) + PRESSIONE DI RITENZIONE
+  (così il fold latente bounded guadagna qualcosa di misurabile vs baseline che appende).
+- **2026-06-21 (#40) — STEP 2a FATTO: generatore "macchina a registri STREAMING" validato**
+  (/tmp/srm_genprobe.py). Programma = stream istruzioni (lookup K→dst dal tool-tabella; op
+  src1 src2→dst mod-p), le passate NON si rivedono; W=2-3 accumulatori seminati presto +
+  aggiornati + fold finale → la risposta dipende da valori scritti PRESTO. N=20k, p=97, R=8
+  registri, 20 simboli. Sanity TUTTI ok: [1] risposta uniforme (max-bin .012, 97/97); [2]
+  decorrelazione (corr<.003 vs L/#lookup/W); [3] tool load-bearing (99.0% cambia con tabella
+  nuova); [4] **RITENZIONE: baseline 'solo ultime-2/4 istruzioni' → 98.9%/99.1% sbagliato**
+  (= DEVI trattenere il passato; era ciò che mancava a B1 markoviano); [5] stato bounded (max
+  8 reg vivi, stream 7-28 medio 15.5). Il task ora esercita davvero il contributo (no-growth
+  via fold vs baseline che appende). PROSSIMO: 2c architettura. BIVIO da decidere con Valerio:
+  rappresentazione dei registri nello stato = (a) DISCRETA (register-file di value-token,
+  tool scrive valori, robusto ma più vicino a NTM/meno nuovo) vs (b) LATENTE (slot vettoriali,
+  il vero gap #2 del survey, NUOVO ma fragile — cfr fragilità latente steps 5-7). Reco:
+  costruire prima (a) per de-rischiare pipeline + provare il vantaggio bounded-context, poi (b)
+  come contributo vero. Append-baseline (contesto che cresce) = altro braccio del crossover.
+- **2026-06-21 (#41) — STEP 2c avviato: esperimento ritenzione (associative-recall) con CORE
+  SCAMBIABILE + testa di CLASSIFICAZIONE (isola ritenzione dal confound-copia).** /tmp/srm_exp1.py:
+  stesso modello, core attn=APPEND (contesto pieno O(L²)) vs ssm=FOLD (stato bounded O(L)),
+  1 token per valore (no copia cifre), testa lineare stato-finale→97 classi. Task: stream
+  scritture rd<-v (chiavi RIPETUTE = registri sovrascritti → trova l'ULTIMA scrittura, non
+  banale) + query rm. SMOKE (12ep): L=8 attn 84.6% / ssm 17.4% (pattern atteso attn≫ssm su
+  recall, = lit induction heads); L=24 entrambi crollano (undertrain). Pipeline OK. NOTA
+  STRATEGICA: attn-vs-ssm riconferma solo la lit (SSM debole su recall); il CONTRIBUTO richiede
+  un BOUNDED che EGUAGLI l'append = core SLOT-ATTENTION/Perceiver (slot bounded + attenzione
+  sugli slot, l'arch di Opus), 3° braccio da aggiungere. RUN PIENO in corso (PID 56218, log
+  /tmp/srm_exp1.log, lengths 8-64, 30ep) per la curva crossover attn vs ssm. PROSSIMO: 3° core
+  slot-attention (bounded+attn) → increment 2 (aritmetica/ops via tool, risultati nascosti) →
+  (b) slot LATENTI (contributo). Patch ssm.py scan vettorizzato resta attiva (30/30 test).
+- **2026-06-21/22 (#42) — increment-1 crossover + DIAGNOSI undertraining + 3° core slot.**
+  Run pieno srm_exp1 (30ep/10k): APPEND(attn) 99.9/98.6/29.8/8.7% per L=8/16/32/64; FOLD(ssm)
+  16.7/9.9/9.3/9.2%. NESSUN crossover pulito: attn crolla a L≥32, ssm scarso ovunque (anche
+  L=8). Fig /tmp/crossover.png inviata. DIAGNOSI (/tmp/srm_diag_attn.py): attn @L=32 con 20k
+  es/60ep → **98.8%** (vs 29.8% a 10k/30ep) → il crollo era **UNDERTRAINING**, task VALIDO,
+  append = upper-bound pulito con budget. → costruito 3° core **SlotCore** (K=16 slot latenti
+  bounded + cross-attn sui chunk + self-attn slot, ricorrente weight-tied, O(L·K); testa
+  classificazione; 0.82M params; smoke CPU ok no-NaN) in /tmp/srm_exp2.py. RUN DECISIVO IN
+  CORSO (PID 56680, log /tmp/srm_exp2.log, waiter ...): attn vs ssm vs slot @L=32, budget pari
+  20k/55ep. DOMANDA: lo slot-core eguaglia il ~98.8% dell'append RESTANDO bounded (mentre ssm
+  fallisce)? Se sì → contributo (bounded fatto bene = append) dimostrato → poi crossover su L
+  per il vantaggio di costo, increment-2 (aritmetica via tool), (b) slot latenti. Autonomia OK
+  da Valerio.
+- **2026-06-22 (#43) — 3-way DECISIVO + slot fix: il BOUNDED non regge la LUNGHEZZA.**
+  @L=32 budget pari (20k/55-60ep): **APPEND(attn) 99.1% · FOLD(ssm) 9.5% · FOLD(slot+attn) 5.5%**.
+  Slot fallito → trovato difetto: mean-pool readout non condiziona sulla query → FIX: readout
+  cross-attn query(token-reg interrogato)→slot. Con fix: **slot L=8 99.9% (risolve il caso
+  facile!) ma L=32 6.2%** (ancora giù). Salto netto 99.9→6.2 = instabilità ottimizzazione su
+  ricorrenza a molti chunk (8 chunk a L=32). QUADRO ROBUSTO: l'attenzione (append O(L²)) regge
+  la lunghezza (99%); TUTTI i bounded (ssm, slot) funzionano a L=8 ma crollano a L=32. **Il
+  costo del bounding è REALE a scala tiny.** STOP-RULE onorata: fermato il tweaking autonomo,
+  riconsiderazione strategica con Valerio. OPZIONI: (A) spingere l'arch bounded (clip gradienti
+  / Perceiver non-ricorrente / più compute, incerto); (B) studio empirico onesto del costo del
+  bounding (molti risultati negativi solidi); (C) **caratterizzare il CONFINE** (phase diagram:
+  a che lunghezza/dim-stato il bounded si rompe) = riformula il negativo in caratterizzazione
+  positiva, achievable. Reco: C (+ confluisce in B). Paper = decisione di Valerio (Regola 8).
+  Tutti gli script in /tmp (srm_exp1/2, srm_slot2, srm_genprobe). AR baseline ref invariata.
+- **2026-06-22 (#44) — CHIUSURA: progetto fermato, NON è un contributo alla letteratura
+  (decisione Valerio, condivisa).** Conclusione onesta: ciò che troviamo è riproduzione di
+  risultati noti (attenzione > modelli a stato bounded sulla ritenzione, a scala tiny; SSM
+  debole su copia/recall = induction heads; one-shot calc impossibile; latente fragile). Il
+  "pezzo nuovo" (bounded fold che eguaglia append senza crescita di contesto) NON regge
+  empiricamente a questa scala → niente paper, si chiude il push di ricerca. VALORE RESIDUO
+  reale: (1) didattica/metodo (catena di confound smascherati, "misurare batte teorizzare");
+  (2) **miglioramento codebase: scan SSM vettorizzato in ssm.py, 3.7× backward, 30/30 test** —
+  resta utile; (3) risultati negativi puliti documentati (#31-43). Stato: working tree con
+  patch ssm.py; script esperimenti in /tmp (scratch, persi al reboot se non migrati). Nessun
+  processo attivo. Se si riprende un giorno: NON da qui sul toy; servirebbe un gap reale +
+  benchmark standard (vedi RESUME.md/BIBLIO.md).
