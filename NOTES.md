@@ -895,3 +895,18 @@ modello → implementa `model/base` ABC; tutto pilotato da `configs/`.
   patch ssm.py; script esperimenti in /tmp (scratch, persi al reboot se non migrati). Nessun
   processo attivo. Se si riprende un giorno: NON da qui sul toy; servirebbe un gap reale +
   benchmark standard (vedi RESUME.md/BIBLIO.md).
+- **2026-06-23 (#45) — side-study UCM-transfer (autorizzato), CHIUSO NEGATIVO.** Domanda
+  cross-progetto: il tool UCM del paper fly-casting (proiezione varianza-ensemble su
+  Jacobiano di una task-variable: controlled 1-D vs uncontrolled N-D, ratio abundance/precision)
+  si riporta alle NN? Pipeline: (1) lit search → UCM non applicato a pesi NN, ma il backbone è
+  Fisher-sloppiness, già mainstream; (2) review Opus → in alta-D il ratio collassa sulla
+  varianza-di-comportamento (= Laplace/churn); l'unica versione viva è un claim predittivo
+  single-checkpoint, da uccidere con 1 esperimento. (3) Esperimento `experiments/ucm_transfer_study/`
+  (AR 0.80M, 16 seed × 80 probe det/multi, 806s): predittore `s=‖∂V/∂θ‖²` vs target
+  `Var_seeds(V)` = 0.92 (robusto), MA pareggiato dalla banale confidenza `‖V‖` (1 forward,
+  0.926). **KILL = ridescrizione.** Lettura: l'UCM è strumento *dimensionale* — ha mordente
+  quando i sottospazi sono comparabili (16-D flycast); in NN il null-space ~800k-D annega
+  l'info direzionale, resta solo la difficoltà per-esempio (= confidenza). Le 3 quantità
+  (confidenza, grad-norm, varianza cross-seed) sono un solo asse, costrette a coincidere dalla
+  saturazione softmax. Porta socchiusa non testabile dal toy: regime di *disaccordo confidente*
+  (alta var cross-seed + bassa incertezza singola). Record: `experiments/ucm_transfer_study/RESULTS.md`.

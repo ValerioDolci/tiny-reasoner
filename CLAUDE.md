@@ -17,6 +17,20 @@ congelati, chiamabili dal latent space**. Design log completo in `NOTES.md`.
 - **Appunti sempre aggiornati** in `NOTES.md` a ogni decisione/esperimento.
 
 ## Stato corrente
+- **2026-06-23 — side-study UCM-transfer (autorizzato da Valerio), CHIUSO NEGATIVO.**
+  Domanda: il tool UCM (controlled/uncontrolled manifold) del paper fly-casting
+  (`flycast_v4/docs/paper2_flycast_geometry.md`) si trasferisce all'analisi di NN? Pre-check:
+  lit search (UCM non applicato a pesi NN; ma backbone = Fisher-sloppiness, già mainstream) +
+  review Opus (in alta-D il ratio abundance collassa sulla varianza-di-comportamento = Laplace;
+  l'unica versione che sopravvive è un claim PREDITTIVO single-checkpoint, gated da 1 esperimento
+  kill-fast). Esperimento in `experiments/ucm_transfer_study/` (AR 0.80M, 16 seed × 80 probe,
+  806s): il predittore `s=‖∂V/∂θ‖²` predice `Var_seeds(V)` (~0.92, robusto) **MA non batte la
+  banale confidenza `‖V‖` di un forward pass** (0.924 vs 0.926 ALL; 0.845 vs 0.855 MULTI).
+  **Verdetto KILL = ridescrizione**: l'UCM è uno strumento *dimensionale* (richiede sottospazi
+  comparabili come le 16-D del flycast); in una NN il null-space ~800k-D fa annegare
+  l'informazione direzionale → resta solo "difficoltà per-esempio", che la confidenza dà già.
+  Unico transfer onesto residuo: finding rtol "posizione robusta/curvatura fragile" ↔
+  sharpness sensibile a precisione numerica. Record: `experiments/ucm_transfer_study/RESULTS.md`.
 - **2026-06-22 — PROGETTO CHIUSO (studio negativo, non-novel).** Decisione di Valerio:
   ci si ferma, non è un contributo alla letteratura. Esito: l'idea "modello a stato/contesto
   bounded + tool-fold in-loop che eguaglia l'attenzione full-context" **non regge a scala tiny**
